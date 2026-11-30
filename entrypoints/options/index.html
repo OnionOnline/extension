@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<link rel="icon" type="image/webp" href="/icon-128.webp" />
+	<style>@import url("/ui/options.css");</style>
+	<title>Onion Email Settings</title>
+</head>
+<body>
+	<main>
+		<header class="page-header">
+			<img class="brand" src="/icon-48.webp" alt="" />
+			<div><h1>Onion Email Settings</h1><p>Manage your local OpenPGP client, identity, and key discovery.</p></div>
+		</header>
+		<details id="connection" class="utility-panel" hidden>
+			<summary><span>Connection</span><small id="connection-summary">Checking…</small><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
+			<div class="utility-content">
+				<p id="connection-state" class="connection-state" role="status"><img class="icon" src="/lucide/refresh-cw.svg" alt="" /><span>Checking OpenPGP client…</span></p>
+				<div id="setup" class="setup">
+					<p class="detail">You can use the extension in multiple desktop browsers. They share the local GnuPG keyring; extension settings stay in each browser. Register the host using each browser's Extension ID.</p>
+					<label for="install-browser">Install for</label><select id="install-browser"><option value="chrome">Chrome</option><option value="chromium">Chromium</option><option value="edge">Edge</option><option value="firefox">Firefox</option></select>
+					<p id="install-browser-note" class="detail" hidden>Open Onion Email Settings in the selected browser to copy its installation command.</p>
+					<p id="command-instruction">Paste into Terminal:</p>
+					<div class="command-row"><textarea id="setup-command" aria-label="Native host installation command" rows="6" readonly spellcheck="false"></textarea><button id="copy-setup-command" type="button">Copy command<img class="icon" src="/lucide/copy.svg" alt="" /></button></div>
+				</div>
+			</div>
+		</details>
+		<section aria-labelledby="identity-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/key-round.svg" alt="" /><h2 id="identity-heading">Your identity</h2></div>
+			<p>The primary GnuPG key is used by default. Choose another identity here if you prefer.</p>
+			<label for="identity">Default local key</label>
+			<div class="field-row">
+				<select id="identity" disabled><option>Connect a local client to load keys</option></select>
+				<button id="refresh" type="button">Refresh keys<img class="icon" src="/lucide/refresh-cw.svg" alt="" /></button>
+			</div>
+			<p id="identity-detail" class="detail"></p>
+		</section>
+		<section aria-labelledby="key-sources-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/search.svg" alt="" /><h2 id="key-sources-heading">Key detection order</h2></div>
+			<p>Encrypt &amp; Send uses the first matching public key. Move sources to change priority, remove ones you do not use, or add them back.</p>
+			<div id="key-sources" class="list"></div>
+			<label for="add-key-source">Add a key source</label>
+			<div class="field-row"><select id="add-key-source"></select><button id="add-key-source-button" type="button">Add<img class="icon" src="/lucide/plus.svg" alt="" /></button></div>
+		</section>
+		<section aria-labelledby="servers-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/shield-check.svg" alt="" /><h2 id="servers-heading">Key servers</h2></div>
+			<p>Searches use this order. HTTPS and HKPS servers are supported; failed lookups continue to the next server.</p>
+			<div id="servers" class="list"></div>
+			<label for="new-server">Add a key server</label>
+			<div class="field-row"><input id="new-server" type="text" inputmode="url" placeholder="hkps://keyserver.example.org" /><button id="add-server" type="button">Add<img class="icon" src="/lucide/plus.svg" alt="" /></button></div>
+		</section>
+		<section id="rotations" aria-labelledby="rotations-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/triangle-alert.svg" alt="" /><h2 id="rotations-heading">Key rotation alerts</h2></div>
+			<p>Keys used for encryption are checked periodically for changes. Verify a new full fingerprint with the recipient before using it.</p>
+			<button id="check-rotations" type="button">Check used keys now<img class="icon" src="/lucide/refresh-cw.svg" alt="" /></button>
+			<p id="rotation-status" role="status" class="detail"></p>
+			<div id="rotation-alerts" class="list"></div>
+		</section>
+		<section aria-labelledby="message-options-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/settings-2.svg" alt="" /><h2 id="message-options-heading">Message options</h2></div>
+			<label class="option-check"><input id="auto-decrypt" type="checkbox" checked /><span><strong>Automatically decrypt first message</strong><small>Try one visible OpenPGP message per page view. Use Show on any other messages.</small></span></label>
+			<label class="option-check"><input id="encrypt-only-onion" type="checkbox" checked /><span><strong>Show encryption actions only for @onion.email recipients</strong><small>When on, detected recipients make Encrypt &amp; Send the main action. Turn off to keep Send as the main action and show encryption in its menu for any recipient.</small></span></label>
+			<label class="option-check"><input id="attach-public-key" type="checkbox" /><span><strong>Attach my public key</strong><small>When encrypting a webmail draft, add the selected identity's public key as an attachment if the compose window supports file uploads.</small></span></label>
+		</section>
+		<div class="footer"><button id="save" class="primary" type="button">Save settings<img class="icon" src="/lucide/check.svg" alt="" /></button><p id="status" role="status"></p></div>
+		<div id="utility-panels" class="utility-panels">
+			<details class="utility-panel">
+				<summary><span>Encryption client</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
+				<div class="utility-content"><p>GnuPG encrypts in RFC 4880 compatibility mode for OpenPGP clients that support that format. Your secret keys stay in the local GnuPG keyring.</p><p class="detail">Check the installed client with: <code>gpg --version</code> and <code>gpg --list-secret-keys</code>.</p></div>
+			</details>
+			<details class="utility-panel">
+				<summary><span>Info</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
+				<div class="utility-content"><div class="info-row"><strong>Version</strong><span id="extension-version"></span></div><div class="info-row"><strong>Extension ID</strong><code id="extension-id"></code><button id="copy-extension-id" type="button">Copy ID<img class="icon" src="/lucide/copy.svg" alt="" /></button></div><nav class="info-links" aria-label="Project links"><a href="https://github.com/OnionOnline/extension" target="_blank" rel="noopener noreferrer">Onion Email extension on GitHub</a><a href="https://github.com/OnionOnline/extension/issues/new?template=bug.yml" target="_blank" rel="noopener noreferrer">Report bug</a><a href="https://github.com/OnionOnline/extension/issues/new?template=feature.yml" target="_blank" rel="noopener noreferrer">Request feature</a><a href="https://github.com/OnionOnline/email-web/issues/new?template=webmail-integration.yml" target="_blank" rel="noopener noreferrer">Request Webmail provider</a></nav></div>
+			</details>
+		</div>
+	</main>
+	<script type="module" src="./main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<link rel="icon" type="image/webp" href="/icon-128.webp" />
+	<style>@import url("/ui/popup.css");</style>
+	<title>Onion Email</title>
+</head>
+<body>
+	<main>
+		<header><img class="brand" src="/icon-32.webp" alt="" /><h1>Onion Email</h1></header>
+		<section id="home-view">
+			<p id="rotation-notice" hidden><span id="rotation-count"></span> <a href="/options.html#rotations" target="_blank">Review keys</a></p>
+			<div class="page-actions">
+				<button id="page-encrypt" type="button"><img class="icon" src="/lucide/lock-keyhole.svg" alt="" />Encrypt Email</button>
+				<button id="page-decrypt" type="button"><img class="icon" src="/lucide/lock-keyhole-open.svg" alt="" />Decrypt Email</button>
+				<button id="page-encrypt-selection" type="button"><img class="icon" src="/lucide/file-lock.svg" alt="" />Encrypt Selection</button>
+				<button id="page-decrypt-selection" type="button"><img class="icon" src="/lucide/file-search.svg" alt="" />Decrypt Selection</button>
+			</div>
+			<label class="sign-also" for="sign-also">
+				<span class="sign-also-icon" aria-hidden="true"><img class="icon" src="/lucide/mail-badge.svg" alt="" /></span>
+				<span class="sign-also-copy"><strong>Sign also</strong><small>For Encrypt Email or Selection</small></span>
+				<input id="sign-also" type="checkbox" />
+			</label>
+			<button id="open-toolkit" class="menu-link" type="button"><img class="icon" src="/lucide/square-text.svg" alt="" /><span>Toolkit</span><img class="icon chevron-right" src="/lucide/chevron-down.svg" alt="" /></button>
+			<div class="footer"><a href="/options.html" target="_blank"><img class="icon" src="/lucide/settings-2.svg" alt="" />Settings</a></div>
+		</section>
+		<section id="toolkit-view" hidden>
+			<div class="submenu-heading"><button id="back" type="button" aria-label="Back to main menu"><img class="icon" src="/lucide/arrow-left.svg" alt="" /></button><h2>Toolkit</h2></div>
+			<label for="toolkit-recipients">Recipient emails</label>
+			<input id="toolkit-recipients" type="text" inputmode="email" autocomplete="off" placeholder="name@example.com, another@example.com" />
+			<label for="toolkit-target">Encrypt for</label>
+			<select id="toolkit-target"><option value="primary">Primary recipient</option></select>
+			<p id="toolkit-access-note" class="detail"></p>
+			<label for="text">Message or PGP text</label>
+			<textarea id="text" rows="7" placeholder="Write a message or paste armored PGP text"></textarea>
+			<label for="toolkit-key-search">Recipient public key</label>
+			<div id="toolkit-key-picker" class="key-picker">
+				<input id="toolkit-key-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Enter a recipient to find a key" />
+				<img class="key-picker-chevron" src="/lucide/chevron-down.svg" alt="" aria-hidden="true" />
+				<div id="toolkit-key-menu" class="key-picker-menu" role="listbox" hidden></div>
+			</div>
+			<p id="toolkit-key-note" class="detail" role="status">Enter a recipient to find their public key.</p>
+			<label for="toolkit-reference">Public key URL or website (optional)</label>
+			<div class="reference-field"><input id="toolkit-reference" type="text" inputmode="url" autocomplete="off" placeholder="https://example.com/pgp.asc or example.com" /><button id="toolkit-paste-reference" type="button" aria-label="Paste public key URL or website" title="Paste public key URL or website"><img class="icon" src="/lucide/clipboard-paste.svg" alt="" /></button></div>
+			<p id="toolkit-reference-status" class="detail" role="status" hidden></p>
+			<label for="toolkit-file">Or choose a public key file</label>
+			<input id="toolkit-file" type="file" accept=".asc,.pgp,.gpg,.txt,application/pgp-keys" />
+			<div class="actions"><button id="encrypt" class="primary" type="button"><img class="icon" src="/lucide/lock-keyhole.svg" alt="" />Encrypt</button><button id="decrypt" type="button"><img class="icon" src="/lucide/lock-keyhole-open.svg" alt="" />Decrypt</button></div>
+			<div class="actions"><button id="paste" type="button"><img class="icon" src="/lucide/square-text.svg" alt="" />Paste</button><button id="copy" type="button"><img class="icon" src="/lucide/copy.svg" alt="" />Copy</button></div>
+			<form id="passphrase-form" method="post" hidden>
+				<strong>Unlock your local key</strong>
+				<p data-passphrase-message></p>
+				<label for="passphrase">Passphrase</label>
+				<input id="passphrase" name="password" type="password" autocomplete="current-password" required />
+				<p class="detail">Your browser may offer a saved passphrase. Onion Email does not save it.</p>
+				<div class="actions"><button class="primary" type="submit">Unlock and decrypt</button><button data-passphrase-cancel type="button">Cancel</button></div>
+			</form>
+		</section>
+		<p id="status" role="status"></p>
+	</main>
+	<script type="module" src="./main.ts"></script>
+</body>
+</html>

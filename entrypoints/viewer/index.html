@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link rel="icon" type="image/webp" href="/icon-128.webp" /><style>@import url("/ui/viewer.css");</style><title>Unlock Onion Email</title></head>
+<body>
+	<main>
+		<header class="intro">
+			<span class="brand-mark" aria-hidden="true"></span>
+			<div>
+				<h1 id="viewer-title">Unlock Onion Email</h1>
+				<p id="viewer-intro">Enter the passphrase for your local private key to show the decrypted message on the original page.</p>
+			</div>
+		</header>
+		<form id="passphrase-form" method="post">
+			<div id="signing-key-field" hidden>
+				<label for="signing-key">Signing email</label>
+				<select id="signing-key" name="signing-key" required></select>
+				<p id="signing-key-id"></p>
+			</div>
+			<label for="passphrase">Passphrase</label>
+			<input id="passphrase" name="password" type="password" autocomplete="current-password" required />
+			<button id="decrypt-button" type="submit" disabled>Decrypt message</button>
+		</form>
+		<p id="status" role="status" hidden></p>
+	</main>
+	<script type="module" src="./main.ts"></script>
+</body>
+</html>

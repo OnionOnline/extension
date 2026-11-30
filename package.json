@@ -1,0 +1,29 @@
+{
+	"name": "onion-email-extension",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wxt",
+		"dev:firefox": "wxt -b firefox",
+		"build": "wxt build",
+		"build:firefox": "wxt build -b firefox",
+		"preview:chrome": "node scripts/preview-chrome.mjs",
+		"preview:static": "npm run build && python3 scripts/preview.py",
+		"typecheck": "tsc --noEmit",
+		"postinstall": "wxt prepare",
+		"test:native": "python3 -m unittest discover -s native -p 'test_*.py'",
+		"test:native-setup": "node --experimental-strip-types --test test/native-setup.test.mjs",
+		"test:rotation": "node --experimental-strip-types --test test/rotation-policy.test.mjs",
+		"test:providers": "node --experimental-strip-types --test test/mail-providers.test.mjs",
+		"test:compose-links": "node --experimental-strip-types --test test/compose-link.test.mjs",
+		"test:key-sources": "node --experimental-strip-types --test test/key-sources.test.mjs",
+		"test:recipient-targets": "node --experimental-strip-types --test test/recipient-targets.test.mjs",
+		"test:key-labels": "node --experimental-strip-types --test test/public-key-label.test.mjs"
+	},
+	"devDependencies": {
+		"typescript": "^7.0.2",
+		"web-ext": "^10.8.0",
+		"wxt": "^0.21.5"
+	}
+}

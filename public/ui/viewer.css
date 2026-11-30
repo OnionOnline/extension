@@ -1,0 +1,24 @@
+:root {
+	font: 14px/1.45 system-ui, -apple-system, sans-serif;
+	color: #25252b;
+	background: #f6f6f7;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 440px; margin: 0 auto; padding: 24px; }
+.intro { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
+.brand-mark { flex: none; width: 34px; height: 34px; background: #e52d2f; mask: url('/onion-mark.svg') center / contain no-repeat; }
+h1 { margin: 0 0 5px; font-size: 19px; line-height: 1.25; }
+.intro p { margin: 0; color: #62636a; font-size: 13px; line-height: 1.45; }
+#signing-key-field { margin-bottom: 16px; }
+#signing-key-id { margin: 6px 0 0; color: #62636a; font-size: 12px; }
+label { display: block; margin: 0 0 8px; font-weight: 600; }
+input, select { display: block; width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #bbb; border-radius: 8px; background: #fff; color: inherit; font: inherit; }
+input:focus, select:focus { outline: 2px solid #e52d2f; outline-offset: 2px; }
+button { display: block; width: 100%; min-height: 42px; margin-top: 14px; padding: 9px 14px; border: 0; border-radius: 8px; background: #e52d2f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: #c92327; }
+button:focus-visible { outline: 2px solid #ad1e24; outline-offset: 2px; }
+button:disabled { opacity: .55; cursor: default; }
+#status { margin: 12px 0 0; color: #9c2025; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }

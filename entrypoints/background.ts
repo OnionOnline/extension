@@ -43,6 +43,29 @@ function roundcubeLinkSlot(tabId: number): string {
 	return `roundcube-compose-link:${tabId}`;
 }
 
+function isIcloudMailApp(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return url.protocol === 'https:' && ['icloud.com', 'www.icloud.com'].includes(url.hostname)
+			&& url.pathname.startsWith('/applications/mail2/');
+	} catch { return false; }
+}
+
+function isIcloudMailTab(value: string): boolean {
+	try {
+		const url = new URL(value);
+		return url.protocol === 'https:' && ['icloud.com', 'www.icloud.com'].includes(url.hostname)
+			&& (url.pathname === '/mail' || url.pathname.startsWith('/mail/'));
+	} catch { return false; }
+}
+
+async function icloudMailFrame(tabId: number): Promise<number> {
+	const frames = await browser.webNavigation.getAllFrames({ tabId });
+	const frame = frames?.find((item) => isIcloudMailApp(item.url));
+	if (!frame) throw new Error('Open iCloud Mail and its composer first.');
+	return frame.frameId;
+}
+
 function publicUrl(value: string): URL {
 	const url = new URL(value);
 	if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
@@ -431,7 +454,7 @@ async function resolveRotation(emailValue: string, action: 'use-new' | 'keep-cur
 	return rotationAlerts();
 }
 
-async function dispatch(request: Request, senderUrl = '', senderTabId?: number): Promise<unknown> {
+async function dispatch(request: Request, senderUrl = '', senderTabId?: number, senderFrameId?: number): Promise<unknown> {
 	if (request.type === 'preferences') return getPreferences();
 	if (request.type === 'contentPreferences') {
 		const preferences = await getPreferences();
@@ -643,7 +666,7 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number):
 		}
 		const key = `signer:${request.id}`;
 		const mode = request.mode === 'encrypt-sign' ? 'encrypt-sign' : 'sign';
-		await browser.storage.session.set({ [key]: { tabId: senderTabId, identity: request.identity, sender, fallback, mode, expiresAt: Date.now() + VIEWER_TTL } });
+		await browser.storage.session.set({ [key]: { tabId: senderTabId, frameId: senderFrameId, identity: request.identity, sender, fallback, mode, expiresAt: Date.now() + VIEWER_TTL } });
 		await browser.alarms.create(key, { delayInMinutes: VIEWER_TTL / 60000 });
 		const url = `${new URL('viewer.html', browser.runtime.getURL('/')).href}#sign:${request.id}`;
 		try { await browser.windows.create({ url, type: 'popup', width: 440, height: 460 }); }
@@ -653,8 +676,9 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number):
 	if (request.type === 'signerSession' || request.type === 'signWithPassphrase') {
 		if (!/^[0-9a-f-]{36}$/.test(request.id)) throw new Error('Invalid signing session.');
 		const key = `signer:${request.id}`;
-		const session = (await browser.storage.session.get(key))[key] as { tabId: number; identity: string; sender: string; fallback: boolean; mode: 'sign' | 'encrypt-sign'; expiresAt: number } | undefined;
+		const session = (await browser.storage.session.get(key))[key] as { tabId: number; frameId?: number; identity: string; sender: string; fallback: boolean; mode: 'sign' | 'encrypt-sign'; expiresAt: number } | undefined;
 		if (!session || session.expiresAt < Date.now()) throw new Error('Signing prompt expired. Open the draft again.');
+		const frame = session.frameId === undefined ? undefined : { frameId: session.frameId };
 		if (request.type === 'signerSession') {
 			const keyring = await native('keyring') as Keyring;
 			const identities = keyring.identities
@@ -670,18 +694,18 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number):
 			throw new Error(`The signing key must match the From address ${session.sender}.`);
 		}
 		if (session.mode === 'encrypt-sign') {
-			const pending = await browser.tabs.sendMessage(session.tabId, { type: 'getSigningEncryptRequest', id: request.id }) as Extract<Request, { type: 'encrypt' }>;
+			const pending = await browser.tabs.sendMessage(session.tabId, { type: 'getSigningEncryptRequest', id: request.id }, frame) as Extract<Request, { type: 'encrypt' }>;
 			if (pending?.type !== 'encrypt' || !pending.sign || pending.identity !== session.identity || pending.sender !== session.sender || Boolean(pending.signingFallback) !== session.fallback) {
 				throw new Error('The signing request changed. Try again.');
 			}
 			const tab = await browser.tabs.get(session.tabId);
 			const encrypted = await dispatch({ ...pending, identity: request.identity, passphrase: request.passphrase || undefined }, tab.url || '', session.tabId) as string;
-			await browser.tabs.sendMessage(session.tabId, { type: 'signedEncryptedPageMessage', id: request.id, encrypted, identity: request.identity });
+			await browser.tabs.sendMessage(session.tabId, { type: 'signedEncryptedPageMessage', id: request.id, encrypted, identity: request.identity }, frame);
 		} else {
-			const text = await browser.tabs.sendMessage(session.tabId, { type: 'getSigningText', id: request.id }) as string;
+			const text = await browser.tabs.sendMessage(session.tabId, { type: 'getSigningText', id: request.id }, frame) as string;
 			if (!text || new TextEncoder().encode(text).length > MAX_TEXT) throw new Error('Signing draft changed or expired. Try again.');
 			const signed = await native('sign', { text, identity: request.identity, passphrase: request.passphrase || undefined }) as string;
-			await browser.tabs.sendMessage(session.tabId, { type: 'signedPageMessage', id: request.id, signed, identity: request.identity });
+			await browser.tabs.sendMessage(session.tabId, { type: 'signedPageMessage', id: request.id, signed, identity: request.identity }, frame);
 		}
 		await browser.storage.session.remove(key);
 		await browser.alarms.clear(key);
@@ -692,7 +716,7 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number):
 		if (!senderTabId) throw new Error('Open the encrypted message in a browser tab first.');
 		const id = request.id;
 		const key = `viewer:${id}`;
-		await browser.storage.session.set({ [key]: { text: request.text, tabId: senderTabId, expiresAt: Date.now() + VIEWER_TTL } });
+		await browser.storage.session.set({ [key]: { text: request.text, tabId: senderTabId, frameId: senderFrameId, expiresAt: Date.now() + VIEWER_TTL } });
 		await browser.alarms.create(key, { delayInMinutes: VIEWER_TTL / 60000 });
 		const url = `${new URL('viewer.html', browser.runtime.getURL('/')).href}#${id}`;
 		try { await browser.windows.create({ url, type: 'popup', width: 440, height: 320 }); }
@@ -703,23 +727,112 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number):
 		const id = request.id;
 		if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('Invalid viewer session.');
 		const key = `viewer:${id}`;
-		const session = (await browser.storage.session.get(key))[key] as { text: string; tabId: number; expiresAt: number } | undefined;
+		const session = (await browser.storage.session.get(key))[key] as { text: string; tabId: number; frameId?: number; expiresAt: number } | undefined;
 		if (!session || session.expiresAt < Date.now()) throw new Error('Passphrase prompt expired. Open the message again.');
 		return session.text;
 	}
 	if (request.type === 'completeViewer') {
 		if (!/^[0-9a-f-]{36}$/.test(request.id) || typeof request.plaintext !== 'string' || request.plaintext.length > MAX_TEXT) throw new Error('Invalid decryption result.');
 		const key = `viewer:${request.id}`;
-		const session = (await browser.storage.session.get(key))[key] as { text: string; tabId: number; expiresAt: number } | undefined;
+		const session = (await browser.storage.session.get(key))[key] as { text: string; tabId: number; frameId?: number; expiresAt: number } | undefined;
 		if (!session || session.expiresAt < Date.now()) throw new Error('Passphrase prompt expired. Open the message again.');
-		await browser.tabs.sendMessage(session.tabId, { type: 'decryptedPageMessage', id: request.id, plaintext: request.plaintext });
+		await browser.tabs.sendMessage(session.tabId, { type: 'decryptedPageMessage', id: request.id, plaintext: request.plaintext },
+			session.frameId === undefined ? undefined : { frameId: session.frameId });
 		await browser.storage.session.remove(key);
 		await browser.alarms.clear(key);
 		return true;
 	}
+	if (request.type === 'icloudEditor') {
+		if (!senderTabId || !isIcloudMailApp(senderUrl)) throw new Error('Open the iCloud Mail composer first.');
+		const tab = await browser.tabs.get(senderTabId);
+		if (!isIcloudMailTab(tab.url || '')) throw new Error('The active tab is not iCloud Mail.');
+		if ((request.action === 'write' || request.action === 'write-selection') && (typeof request.text !== 'string' || typeof request.expected !== 'string'
+			|| new TextEncoder().encode(request.text).length > MAX_TEXT || new TextEncoder().encode(request.expected).length > MAX_TEXT)) {
+			throw new Error('Invalid iCloud Mail editor update.');
+		}
+		const frames = await browser.webNavigation.getAllFrames({ tabId: senderTabId });
+		const editors = frames?.filter((item) => {
+			try {
+				const url = new URL(item.url);
+				return url.protocol === 'https:' && url.hostname === 'www-mail.icloud-sandbox.com'
+					&& url.pathname.startsWith('/applications/mail2-rte/');
+			} catch { return false; }
+		}) || [];
+		if (editors.length !== 1) throw new Error(editors.length ? 'Several iCloud editors are open. Close the other drafts and try again.' : 'The iCloud Mail message editor is unavailable.');
+		const results = await browser.scripting.executeScript({
+			target: { tabId: senderTabId, frameIds: [editors[0]!.frameId] },
+			func: (action: 'read' | 'write' | 'read-selection' | 'write-selection', text: string, expected: string) => {
+				if (location.hostname !== 'www-mail.icloud-sandbox.com' || !location.pathname.startsWith('/applications/mail2-rte/')) return null;
+				const field = document.querySelector<HTMLElement>('[contenteditable="true"], [contenteditable=""]')
+					|| (document.body.isContentEditable ? document.body : null);
+				if (!field) return null;
+				const current = field.innerText || field.textContent || '';
+				if (action === 'read') return { text: current };
+				const selected = document.getSelection();
+				if (action === 'read-selection') {
+					return selected?.anchorNode && field.contains(selected.anchorNode) ? { text: selected.toString() } : { text: '' };
+				}
+				if (action === 'write-selection') {
+					if (!selected?.rangeCount || !selected.anchorNode || !field.contains(selected.anchorNode) || selected.toString() !== expected) {
+						return { error: 'The selection changed. Select the draft text and try again.' };
+					}
+					const range = selected.getRangeAt(0);
+					range.deleteContents();
+					range.insertNode(document.createTextNode(text));
+					field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+					return (field.innerText || field.textContent || '').includes('-----BEGIN PGP MESSAGE-----')
+						? { text } : { error: 'iCloud Mail did not accept the encrypted selection.' };
+				}
+				if (current !== expected) return { error: 'The draft changed. Review it and try again.' };
+				field.focus();
+				const selection = document.getSelection();
+				const range = document.createRange();
+				range.selectNodeContents(field);
+				selection?.removeAllRanges();
+				selection?.addRange(range);
+				let inserted = false;
+				try { inserted = document.execCommand('insertText', false, text); }
+				catch { /* The editor may require an input event instead. */ }
+				if (!inserted) {
+					field.textContent = text;
+					field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+				}
+				return (field.innerText || field.textContent || '').includes('-----BEGIN PGP MESSAGE-----')
+					? { text: text } : { error: 'iCloud Mail did not accept the encrypted text.' };
+			},
+			args: [request.action, request.text || '', request.expected || ''],
+		});
+		const result = results[0]?.result as { text?: string; error?: string } | null | undefined;
+		if (!result) throw new Error('The iCloud Mail message editor is unavailable.');
+		if (result.error) throw new Error(result.error);
+		return result.text || '';
+	}
+	if (request.type === 'icloudPageContext') {
+		const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+		if (!tab?.id || !isIcloudMailTab(tab.url || '')) throw new Error('Open iCloud Mail first.');
+		const frameId = await icloudMailFrame(tab.id);
+		return browser.tabs.sendMessage(tab.id, { type: 'pageContext' }, { frameId });
+	}
 	if (request.type === 'pageAction') {
 		const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
 		if (!tab?.id) throw new Error('Open a web page first.');
+		if (isIcloudMailTab(tab.url || '')) {
+			let frameId = await icloudMailFrame(tab.id);
+			if (request.action === 'decrypt' || request.action === 'decrypt-selection') {
+				const frames = await browser.webNavigation.getAllFrames({ tabId: tab.id });
+				const messageFrame = frames?.find((item) => {
+					try {
+						const url = new URL(item.url);
+						return url.protocol === 'https:' && url.hostname === 'www-mail.icloud-sandbox.com'
+							&& url.pathname.startsWith('/applications/mail2-message/');
+					} catch { return false; }
+				});
+				if (!messageFrame) throw new Error('Open an encrypted message in iCloud Mail first.');
+				frameId = messageFrame.frameId;
+			}
+			await browser.tabs.sendMessage(tab.id, { type: 'pageAction', action: request.action, sign: request.sign }, { frameId });
+			return true;
+		}
 		try {
 			await browser.tabs.sendMessage(tab.id, { type: 'pageAction', action: request.action, sign: request.sign });
 		} catch (error) {
@@ -776,10 +889,10 @@ export default defineBackground(() => {
 			const request = input as Request;
 			const fromWebPage = Boolean(sender.tab && sender.url?.startsWith('https://'));
 			if (sender.tab && !fromWebPage && !sender.url?.startsWith(browser.runtime.getURL('/'))) throw new Error('Only HTTPS pages are supported.');
-			if (fromWebPage && ['savePreferences', 'preferences', 'keyring', 'inspect', 'siteKey', 'rotationAlerts', 'checkRotations', 'resolveRotation', 'viewerText', 'completeViewer', 'pageAction', 'signerSession', 'signWithPassphrase'].includes(request.type)) {
+			if (fromWebPage && ['savePreferences', 'preferences', 'keyring', 'inspect', 'siteKey', 'rotationAlerts', 'checkRotations', 'resolveRotation', 'viewerText', 'completeViewer', 'pageAction', 'icloudPageContext', 'signerSession', 'signWithPassphrase'].includes(request.type)) {
 				throw new Error('This action is only available in the extension.');
 			}
-			return { ok: true, data: await dispatch(request, sender.url, sender.tab?.id) };
+			return { ok: true, data: await dispatch(request, sender.url, sender.tab?.id, sender.frameId) };
 		} catch (error) {
 			return { ok: false, error: error instanceof Error ? error.message : String(error),
 				code: error instanceof Error ? (error as Error & { code?: string }).code : undefined };

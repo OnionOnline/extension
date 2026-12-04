@@ -65,6 +65,8 @@ export type Request =
 	| { type: 'registerComposeKey'; url: string; recipients: string[] }
 	| { type: 'claimRoundcubeComposeKey' }
 	| { type: 'claimProviderComposeKey'; recipients: string[] }
+	| { type: 'icloudEditor'; action: 'read' | 'write' | 'read-selection' | 'write-selection'; text?: string; expected?: string }
+	| { type: 'icloudPageContext' }
 	| { type: 'composeKeys'; recipients: string[] }
 	| { type: 'rotationAlerts' }
 	| { type: 'checkRotations' }

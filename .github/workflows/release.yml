@@ -1,0 +1,107 @@
+name: Release extensions
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-package-lock
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:native
+      - run: npm run build
+      - run: npm run build:firefox -- --mv3
+      - name: Package release archives
+        run: |
+          node scripts/package-release.mjs chrome-mv3 "$GITHUB_REF_NAME"
+          node scripts/package-release.mjs firefox-mv3 "$GITHUB_REF_NAME"
+      - name: Attach archives to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/onion-email-extension-*.zip --clobber
+
+  submit-chrome:
+    if: ${{ !github.event.release.prerelease }}
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Download Chrome archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "onion-email-extension-*-chrome-mv3.zip" --dir dist
+      - name: Submit to Chrome Web Store
+        env:
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: node scripts/submit-chrome.mjs "dist/onion-email-extension-${GITHUB_REF_NAME}-chrome-mv3.zip"
+
+  submit-firefox:
+    if: ${{ !github.event.release.prerelease }}
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Download Firefox archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "onion-email-extension-*-firefox-mv3.zip" --dir dist
+      - name: Prepare Mozilla submission
+        env:
+          AMO_METADATA_JSON: ${{ vars.AMO_METADATA_JSON }}
+        run: |
+          unzip -q "dist/onion-email-extension-${GITHUB_REF_NAME}-firefox-mv3.zip" -d dist/firefox-mv3
+          node -e 'const m=require("./dist/firefox-mv3/manifest.json"); if (m.browser_specific_settings?.gecko?.id !== "extension@onion.email" || !m.browser_specific_settings.gecko.data_collection_permissions?.required?.length) throw new Error("Firefox manifest needs its add-on ID and data collection declaration")'
+          git archive --format=zip --output=dist/firefox-source.zip HEAD
+          if [ -n "$AMO_METADATA_JSON" ]; then
+            printf '%s' "$AMO_METADATA_JSON" > dist/amo-metadata.json
+            node -e 'JSON.parse(require("node:fs").readFileSync("dist/amo-metadata.json", "utf8"))'
+          fi
+      - name: Submit to Mozilla Add-ons
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          AMO_METADATA_JSON: ${{ vars.AMO_METADATA_JSON }}
+        run: |
+          test -n "$WEB_EXT_API_KEY" && test -n "$WEB_EXT_API_SECRET" || { echo "Missing AMO_API_KEY or AMO_API_SECRET" >&2; exit 1; }
+          npm exec --yes --package=web-ext@10.8.0 -- web-ext lint --source-dir dist/firefox-mv3
+          metadata_args=()
+          if [ -n "$AMO_METADATA_JSON" ]; then metadata_args=(--amo-metadata dist/amo-metadata.json); fi
+          npm exec --yes --package=web-ext@10.8.0 -- web-ext sign \
+            --source-dir dist/firefox-mv3 \
+            --channel listed \
+            --approval-timeout 0 \
+            --upload-source-code dist/firefox-source.zip \
+            --no-input \
+            "${metadata_args[@]}"

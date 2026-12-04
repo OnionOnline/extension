@@ -93,6 +93,12 @@ function fieldValue(element: HTMLElement): string {
 	return element.innerText ?? element.textContent ?? '';
 }
 
+function vkChipAddress(element: HTMLElement): string {
+	if (!isVkMail() || !element.matches(VK_RECIPIENT_CHIP)) return '';
+	const tooltip = element.querySelector<HTMLElement>('[data-test-id^="tooltip-operand-"]');
+	return tooltip?.getAttribute('data-test-id')?.slice('tooltip-operand-'.length) || '';
+}
+
 function pageSelection(): Selection | null {
 	const active = document.activeElement;
 	if (active instanceof HTMLIFrameElement) {
@@ -188,6 +194,10 @@ function isTutaMail(): boolean {
 
 function isYandexMail(): boolean {
 	return location.hostname === 'mail.yandex.com' || location.hostname === 'mail.yandex.ru';
+}
+
+function isICloudMail(): boolean {
+	return location.hostname === 'www.icloud.com' || location.hostname === 'icloud.com';
 }
 
 async function signingSender(scope: HTMLElement): Promise<string> {
@@ -310,8 +320,10 @@ function composerScope(element: Element): HTMLElement {
 	while (node && node !== document.body) {
 		if (bodyField(node)) {
 			candidate ||= node;
-			if (sendControl && !isYahooMail()) return node;
 			const recipients = recipientEmails(node).length > 0;
+			// Gmail inline Reply and Forward place the recipient chips above the
+			// smallest ancestor containing the editor and Send button.
+			if (sendControl && !isYahooMail() && (location.hostname !== 'mail.google.com' || recipients)) return node;
 			if (recipients) withRecipients ||= node;
 			if (node.matches('[role="dialog"], form, [data-testid*="compose"], [class*="compose" i], [data-compose-id]')) {
 				composeContainer ||= node;
@@ -371,9 +383,18 @@ function recipientEmails(scope: HTMLElement): string[] {
 		if (node.closest('[name="from"], [aria-label^="From:" i], [aria-label^="From " i], [data-testid*="from-address" i]')) continue;
 		values.push(node.getAttribute('email') || '', node.getAttribute('data-email') || '',
 			node.getAttribute('data-hovercard-id') || '', node.getAttribute('title') || '',
-			node.getAttribute('aria-label') || '', fieldValue(node));
+			node.getAttribute('aria-label') || '', vkChipAddress(node), fieldValue(node));
 	}
 	return [...new Set(values.flatMap((value) => value.match(EMAIL) || []).map((value) => value.toLowerCase()))];
+}
+
+function yandexInlineReplyFullComposer(scope: HTMLElement): HTMLElement | null {
+	if (!isYandexMail()) return null;
+	const inline = scope.closest<HTMLElement>('.qa-QuickReply') || scope.querySelector<HTMLElement>('.qa-QuickReply');
+	if (!inline) return null;
+	// The quick reply does not expose its To address; the sender may differ
+	// from Reply-To. Open the full form before any send decision.
+	return inline.querySelector<HTMLElement>('.qa-QuickReply-FullComposeButton');
 }
 
 async function removeRecipients(scope: HTMLElement, addresses: string[]): Promise<void> {
@@ -390,7 +411,7 @@ async function removeRecipients(scope: HTMLElement, addresses: string[]): Promis
 	}
 	for (const node of scope.querySelectorAll<HTMLElement>(`input[name="to"], input[name="cc"], input[name="bcc"], input[type="email"], [email], [data-email], .vR, [data-testid*="recipient"], [data-testid="composer-addresses-item-label"], [class*="validPill-"], [data-test-id="pill-container"], [data-recipient-chip], ${VK_RECIPIENT_CHIP}, ${ZOHO_RECIPIENT_CHIP}, ${TUTA_RECIPIENT_CHIP}`)) {
 		const value = node instanceof HTMLInputElement ? node.value : '';
-		const address = [value, node.getAttribute('email'), node.getAttribute('data-email'), node.getAttribute('title'), node.getAttribute('aria-label'), node.matches(`.vR,[data-testid="composer-addresses-item-label"],[class*="validPill-"],[data-test-id="pill-container"],[data-recipient-chip],${VK_RECIPIENT_CHIP},${ZOHO_RECIPIENT_CHIP},${TUTA_RECIPIENT_CHIP}`) ? node.textContent : '']
+		const address = [value, node.getAttribute('email'), node.getAttribute('data-email'), node.getAttribute('title'), node.getAttribute('aria-label'), vkChipAddress(node), node.matches(`.vR,[data-testid="composer-addresses-item-label"],[class*="validPill-"],[data-test-id="pill-container"],[data-recipient-chip],${VK_RECIPIENT_CHIP},${ZOHO_RECIPIENT_CHIP},${TUTA_RECIPIENT_CHIP}`) ? node.textContent : '']
 			.filter(Boolean).flatMap((item) => item!.match(EMAIL) || []).map((item) => item.toLowerCase());
 		if (!address.some((email) => remove.has(email))) continue;
 		if (node instanceof HTMLInputElement) {
@@ -1291,10 +1312,14 @@ function scanComposeButtons(): void {
 		const originalMinWidth = button.style.minWidth;
 		const originalWidth = button.style.width;
 		const originalValue = button instanceof HTMLInputElement ? button.value : null;
+		const useSendLock = !isICloudMail();
 		let labelNode: Text | null = null;
 		let originalLabel = '';
 		let labelStyle: { element: HTMLElement; cssText: string } | null = null;
 		let labelContainerStyle: { element: HTMLElement; cssText: string } | null = null;
+		let labelWrapperStyle: { element: HTMLElement; cssText: string } | null = null;
+		let inputLockStyle: { element: HTMLElement; cssText: string } | null = null;
+		let primaryLock: HTMLElement | null = null;
 		if (!(button instanceof HTMLInputElement)) {
 			const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
 			let node: Node | null;
@@ -1316,6 +1341,8 @@ function scanComposeButtons(): void {
 		};
 		const restoreLabel = () => {
 			delete button.dataset.onionPrimarySend;
+			primaryLock?.remove();
+			primaryLock = null;
 			const label = currentLabel();
 			if (label && label.textContent !== originalLabel) label.textContent = originalLabel;
 			else if (button instanceof HTMLInputElement && originalValue !== null && button.value !== originalValue) button.value = originalValue;
@@ -1327,6 +1354,8 @@ function scanComposeButtons(): void {
 			if (button.style.width !== originalWidth) button.style.width = originalWidth;
 			if (labelStyle) { labelStyle.element.style.cssText = labelStyle.cssText; labelStyle = null; }
 			if (labelContainerStyle) { labelContainerStyle.element.style.cssText = labelContainerStyle.cssText; labelContainerStyle = null; }
+			if (labelWrapperStyle) { labelWrapperStyle.element.style.cssText = labelWrapperStyle.cssText; labelWrapperStyle = null; }
+			if (inputLockStyle) { inputLockStyle.element.style.cssText = inputLockStyle.cssText; inputLockStyle = null; }
 		};
 		const refresh = () => {
 			const label = currentLabel();
@@ -1338,29 +1367,61 @@ function scanComposeButtons(): void {
 				return;
 			}
 			if (!button.dataset.onionPrimarySend) button.dataset.onionPrimarySend = 'true';
-		if (synthetic && label?.parentElement && !labelStyle) {
+			if (!useSendLock && synthetic && label?.parentElement && !labelStyle) {
 				labelStyle = { element: label.parentElement, cssText: label.parentElement.style.cssText };
-			label.parentElement.style.cssText += isRoundcube()
-				? ';display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-size:13px'
-				: isFastmail()
-				? ';display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:13px'
-				: isTutaMail()
-				? ';display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:14px'
-				: ';display:inline-block;white-space:pre-line;line-height:1.1;text-align:center;font-size:12px';
+				label.parentElement.style.cssText += isRoundcube()
+					? ';display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-size:13px'
+					: isFastmail()
+					? ';display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:13px'
+					: isTutaMail()
+					? ';display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:14px'
+					: ';display:inline-block;white-space:pre-line;line-height:1.1;text-align:center;font-size:12px';
 				const container = label.parentElement.closest<HTMLElement>('.ComposeSendButton-Text');
 				if (container) {
 					labelContainerStyle = { element: container, cssText: container.style.cssText };
 					container.style.cssText += ';display:flex;align-items:center;justify-content:center';
 				}
 			}
-		const primaryLabel = synthetic && !isTutaMail() && !isFastmail() && !isRoundcube() ? 'Encrypt\n& Send' : 'Encrypt & Send';
+			if (useSendLock && label) {
+				const lockHost = label.parentElement?.closest<HTMLElement>('.ComposeSendButton-Text') || label.parentElement;
+				if (lockHost && !primaryLock?.isConnected) {
+					labelContainerStyle = { element: lockHost, cssText: lockHost.style.cssText };
+					lockHost.style.cssText += ';display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap';
+					const labelWrapper = isYandexMail() ? lockHost.closest<HTMLElement>('.Button2-Text') : null;
+					if (labelWrapper) {
+						labelWrapperStyle = { element: labelWrapper, cssText: labelWrapper.style.cssText };
+						labelWrapper.style.marginLeft = '11px';
+						labelWrapper.style.marginRight = '11px';
+					}
+					primaryLock = document.createElement('span');
+					primaryLock.style.cssText = 'display:inline-flex;align-items:center;flex:none;pointer-events:none';
+					primaryLock.innerHTML = lockIcon;
+					primaryLock.querySelector('svg')?.setAttribute('style', 'display:block;width:13px;height:13px;stroke:currentColor');
+					lockHost.append(primaryLock);
+				}
+			}
+			if (useSendLock && button instanceof HTMLInputElement && !primaryLock?.isConnected && button.parentElement) {
+				const parent = button.parentElement;
+				inputLockStyle = { element: parent, cssText: parent.style.cssText };
+				parent.style.position = 'relative';
+				const buttonRect = button.getBoundingClientRect();
+				const parentRect = parent.getBoundingClientRect();
+				primaryLock = document.createElement('span');
+				primaryLock.style.cssText = `position:absolute;left:${buttonRect.right - parentRect.left - 19}px;top:${buttonRect.top - parentRect.top + buttonRect.height / 2}px;transform:translateY(-50%);display:inline-flex;align-items:center;pointer-events:none;color:${getComputedStyle(button).color}`;
+				primaryLock.innerHTML = lockIcon;
+				primaryLock.querySelector('svg')?.setAttribute('style', 'display:block;width:13px;height:13px;stroke:currentColor');
+				parent.append(primaryLock);
+			}
+			const primaryLabel = useSendLock ? originalLabel || originalValue || 'Send' : synthetic && !isTutaMail() && !isFastmail() && !isRoundcube() ? 'Encrypt\n& Send' : 'Encrypt & Send';
 			if (label && label.textContent !== primaryLabel) label.textContent = primaryLabel;
-			else if (button instanceof HTMLInputElement && button.value !== 'Encrypt & Send') button.value = 'Encrypt & Send';
+			else if (button instanceof HTMLInputElement && button.value !== primaryLabel) button.value = primaryLabel;
 			if (button.getAttribute('aria-label') !== 'Encrypt & Send') button.setAttribute('aria-label', 'Encrypt & Send');
 			if (originalTitle !== null && button.getAttribute('title') !== 'Encrypt & Send') button.setAttribute('title', 'Encrypt & Send');
-		const primaryWidth = synthetic ? isTutaMail() ? '136px' : isFastmail() ? '168px' : isRoundcube() ? '156px' : isVkMail() ? '116px' : '80px' : '136px';
-			if (button.style.minWidth !== primaryWidth) button.style.minWidth = primaryWidth;
-			if (synthetic && button.style.width !== primaryWidth) button.style.width = primaryWidth;
+			if (!useSendLock) {
+				const primaryWidth = synthetic ? isTutaMail() ? '136px' : isFastmail() ? '168px' : isRoundcube() ? '156px' : isVkMail() ? '116px' : '80px' : '136px';
+				if (button.style.minWidth !== primaryWidth) button.style.minWidth = primaryWidth;
+				if (synthetic && button.style.width !== primaryWidth) button.style.width = primaryWidth;
+			}
 			synthetic?.align();
 		};
 		const onDropdownClick = (event: MouseEvent) => {
@@ -1687,10 +1748,7 @@ function scanSiteKeys(): void {
 	}
 }
 
-export default defineContentScript({
-	matches: ['https://*/*'],
-	runAt: 'document_idle',
-	main() {
+export function startContent(): void {
 		if (document.documentElement.hasAttribute('data-onion-manual-recovery')) {
 			autoDecryptView = location.href;
 			autoDecryptAttempted = true;
@@ -1799,6 +1857,13 @@ export default defineContentScript({
 				const button = event.target.closest<HTMLElement>('button, [role="button"], input[type="submit"]')!;
 				if (bypass.delete(button)) return;
 				const scope = composerScope(button);
+				const fullYandexReply = yandexInlineReplyFullComposer(scope);
+				if (fullYandexReply) {
+					event.preventDefault();
+					event.stopImmediatePropagation();
+					fullYandexReply.click();
+					return;
+				}
 				if (button.dataset.onionPrimarySend && isEncryptedDraft(scope)) scanComposeButtons();
 				if (!nativeSendClicks.delete(button) && button.dataset.onionPrimarySend && composeActionMode(showEncryptOnlyForOnion, splitRecipients(recipientEmails(scope)).onion.length) === 'primary') {
 					event.preventDefault();
@@ -1816,6 +1881,13 @@ export default defineContentScript({
 				const scope = currentComposer();
 				if (!scope) return;
 				const sendButton = [...scope.querySelectorAll<HTMLElement>('button, [role="button"], input[type="submit"]')].find(isSendButton);
+				const fullYandexReply = yandexInlineReplyFullComposer(scope);
+				if (sendButton && fullYandexReply) {
+					event.preventDefault();
+					event.stopImmediatePropagation();
+					fullYandexReply.click();
+					return;
+				}
 				if (!sendButton || !warnIfPlain(scope, sendButton, () => { bypass.add(sendButton); sendButton.click(); })) return;
 				event.preventDefault();
 				event.stopImmediatePropagation();
@@ -1956,5 +2028,10 @@ export default defineContentScript({
 				return true;
 			}
 		});
-	},
+	}
+
+export default defineContentScript({
+	matches: ['https://*/*'],
+	runAt: 'document_idle',
+	main: startContent,
 });

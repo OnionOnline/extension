@@ -241,7 +241,11 @@ async function pageContext(): Promise<{ tabUrl: string; context: PageContext }> 
 	const tabUrl = tab?.url?.startsWith('https://') ? tab.url : '';
 	const empty: PageContext = { recipients: [], body: '', selection: '', keyReference: '', sendMenuAvailable: false };
 	if (!tab?.id || !tabUrl) return { tabUrl, context: empty };
-	const received = await browser.tabs.sendMessage(tab.id, { type: 'pageContext' }).catch(() => empty) as PageContext | undefined;
+	const url = new URL(tabUrl);
+	const icloud = ['icloud.com', 'www.icloud.com'].includes(url.hostname) && (url.pathname === '/mail' || url.pathname.startsWith('/mail/'));
+	const received = await (icloud
+		? send<PageContext>({ type: 'icloudPageContext' })
+		: browser.tabs.sendMessage(tab.id, { type: 'pageContext' })).catch(() => empty) as PageContext | undefined;
 	const context = received?.recipients && typeof received.body === 'string' ? received : empty;
 	const key = new URL(tabUrl).searchParams.get('key')?.trim();
 	if (key && /^https:\/\//i.test(key) && !context.keyReference) context.keyReference = key;

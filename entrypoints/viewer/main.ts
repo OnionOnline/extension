@@ -33,6 +33,7 @@ async function finish(plaintext: string): Promise<void> {
 async function init(): Promise<void> {
 	try {
 		if (signing) {
+			signingKey.required = true;
 			const signer = await send<{ email: string; identity: string; identities: { fingerprint: string; email: string; keyId: string }[]; fallback: boolean; mode: 'sign' | 'encrypt-sign' }>({ type: 'signerSession', id });
 			signerMode = signer.mode;
 			signerFallback = signer.fallback;

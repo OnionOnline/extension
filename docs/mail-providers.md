@@ -12,7 +12,7 @@ The extension uses shared page controls to find recipients, a message body, a Se
 | Yahoo Mail | `mail.yahoo.com` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Native schedule menu; local page checks confirmed PGP detection and the plaintext warning. |
 | Yandex Mail | `mail.yandex.com`, `mail.yandex.ru` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Added Send dropdown; local page checks confirmed PGP detection and the plaintext warning. |
 | GMX Mail | `mail.gmx.com`, `mail.gmx.net`, `mail.gmx.de` | ◇ | ◇ | ✓ | ✓ | ✓ | ✓ | ✗ | Uses generic page controls. |
-| iCloud Mail | `www.icloud.com/mail`, `icloud.com/mail` | ◇ | ◇ | ✓ | ◇ | ✓ | ◇ | ✗ | Scoped to Mail, not other iCloud apps. |
+| iCloud Mail | `www.icloud.com/mail`, `icloud.com/mail` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Compose, Reply, Forward, warning, encryption, and Show/Hide checked. Encrypt & Send reached iCloud's native confirmation; delivery was not tested. Sign message and Sign & Encrypt use the local signing prompt. Key attachments are unavailable. |
 | Yahoo! Japan | `mail.yahoo.co.jp` | ◇ | ◇ | ✓ | ◇ | ✓ | ◇ | ✗ | Separate webmail UI. |
 | AOL Mail | `mail.aol.com` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Adds a Send dropdown; local page checks confirmed the plaintext warning. |
 | Tuta | `app.tuta.com` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Adds a Send dropdown; local OpenPGP is separate from Tuta encryption. |

@@ -11,7 +11,7 @@ export default defineConfig({
 	manifest: ({ browser }) => ({
 		name: 'Onion Email',
 		description: 'Encrypt and decrypt mail with your local OpenPGP client.',
-		permissions: ['storage', 'nativeMessaging', 'activeTab', 'alarms', 'clipboardRead', 'scripting', 'webNavigation'],
+		permissions: ['storage', 'nativeMessaging', 'alarms', 'clipboardRead', 'scripting', 'webNavigation'],
 		host_permissions: ['https://*/*'],
 		icons: {
 			16: '/icon-16.png',
@@ -24,6 +24,9 @@ export default defineConfig({
 				id: 'extension@onion.email',
 				strict_min_version: '140.0',
 				data_collection_permissions: { required: ['personallyIdentifyingInfo'] },
+			},
+			gecko_android: {
+				strict_min_version: '142.0',
 			},
 		} } : {}),
 	}),

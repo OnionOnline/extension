@@ -11,6 +11,7 @@
 		"preview:chrome": "node scripts/preview-chrome.mjs",
 		"preview:static": "npm run build && python3 scripts/preview.py",
 		"typecheck": "tsc --noEmit",
+		"test": "node --experimental-strip-types --test test/*.test.mjs",
 		"postinstall": "wxt prepare",
 		"test:native": "python3 -m unittest discover -s native -p 'test_*.py'",
 		"test:native-setup": "node --experimental-strip-types --test test/native-setup.test.mjs",

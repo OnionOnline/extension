@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { send } from '../lib/client';
 import { splitRecipients } from '../lib/recipient-policy';
 import { composeSender, fallbackSigningIdentity, signingIdentityForSender } from '../lib/sender-identity';
+import { svgIcon } from '../lib/svg-icon';
 import chevronIcon from '../public/lucide/chevron-down.svg?raw';
 import lockIcon from '../public/lucide/lock-keyhole.svg?raw';
 import folderKeyIcon from '../public/lucide/folder-key.svg?raw';
@@ -403,7 +404,7 @@ function scan(): void {
 		lock.setAttribute('data-onion-icloud-lock', '');
 		lock.setAttribute('aria-hidden', 'true');
 		const lockRoot = lock.attachShadow({ mode: 'open' });
-		lockRoot.innerHTML = lockIcon;
+		lockRoot.append(svgIcon(lockIcon));
 		lock.style.cssText = 'position:absolute;z-index:2;right:7px;top:0;bottom:0;width:16px;display:none;place-items:center;pointer-events:none';
 		lockRoot.querySelector('svg')?.setAttribute('style', 'display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2');
 		overlay.type = 'button';
@@ -417,7 +418,7 @@ function scan(): void {
 		dropdown.type = 'button';
 		dropdown.setAttribute('aria-label', 'Onion Email send options');
 		dropdown.setAttribute('aria-expanded', 'false');
-		dropdown.innerHTML = chevronIcon;
+		dropdown.append(svgIcon(chevronIcon));
 		dropdown.style.cssText = 'display:inline-grid;place-items:center;box-sizing:border-box;flex:0 0 30px;margin-left:5px;width:30px;min-width:30px;height:30px;padding:0;border:0;border-radius:50%;background:#2c2c31;color:#0099ff;cursor:pointer';
 		dropdown.querySelector('svg')?.setAttribute('style', 'width:15px;height:15px;stroke:currentColor;transition:transform 150ms ease');
 		const originalLabel = button.getAttribute('aria-label') || 'Send Message';
@@ -515,7 +516,10 @@ function openMenu(button: HTMLElement, anchor: HTMLElement): void {
 	const run = (action: () => Promise<void>) => { void action().catch((error) => dialog('iCloud Mail action failed', errorMessage(error), [{ label: 'OK', value: 'ok', primary: true }])); };
 	const add = (label: string, icon: string, action: () => void) => {
 		const item = document.createElement('button');
-		item.type = 'button'; item.innerHTML = `${icon}<span>${label}</span>`;
+		item.type = 'button';
+		const title = document.createElement('span');
+		title.textContent = label;
+		item.append(svgIcon(icon), title);
 		item.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;text-align:left;border:0;border-radius:5px;background:transparent;color:#fff;cursor:pointer;font:14px system-ui';
 		item.querySelector('svg')?.setAttribute('style', 'width:16px;height:16px;stroke:currentColor;flex:none');
 		item.addEventListener('click', () => { dismiss(); action(); });

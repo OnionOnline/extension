@@ -1,3 +1,5 @@
+import { svgIcon } from './svg-icon';
+
 export interface SendMenuAction {
 	label: string;
 	icon: string;
@@ -35,7 +37,7 @@ export function createSyntheticSendMenu(sendButton: HTMLElement, chevronIcon: st
 		dropdown.setAttribute('aria-label', 'Onion Email send options');
 		dropdown.setAttribute('aria-haspopup', 'menu');
 		dropdown.setAttribute('aria-expanded', 'false');
-		dropdown.innerHTML = chevronIcon;
+		dropdown.append(svgIcon(chevronIcon));
 	}
 	const originalExpanded = dropdown.getAttribute('aria-expanded');
 	const nativeStyle = getComputedStyle(sendButton);
@@ -133,7 +135,7 @@ export function createSyntheticSendMenu(sendButton: HTMLElement, chevronIcon: st
 			item.setAttribute('role', 'menuitem');
 			item.setAttribute('aria-label', action.label);
 			item.style.cssText = 'display:flex;align-items:center;gap:11px;box-sizing:border-box;width:100%;min-height:38px;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer';
-			item.innerHTML = action.icon;
+			item.append(svgIcon(action.icon));
 			item.querySelector('svg')?.setAttribute('style', 'display:block;flex:none;width:17px;height:17px;color:#5d5d68');
 			const title = document.createElement('span');
 			title.textContent = action.label;

@@ -6,6 +6,7 @@ import { composeSender, fallbackSigningIdentity, identityForSender, signingIdent
 import { splitRecipients } from '../lib/recipient-policy';
 import { recipientAccessNote, recipientTargets } from '../lib/recipient-targets';
 import { publicKeyLabel } from '../lib/public-key-label';
+import { svgIcon } from '../lib/svg-icon';
 import { createSyntheticSendMenu, type SendMenuAction } from '../lib/synthetic-send-menu';
 import keyIcon from '../public/lucide/key-round.svg?raw';
 import lockIcon from '../public/lucide/lock-keyhole.svg?raw';
@@ -824,7 +825,7 @@ async function openEncryptDialog(scope: HTMLElement, withKey = false, range?: Ra
 			search.setAttribute('aria-expanded', 'false');
 			search.style.cssText = 'box-sizing:border-box;width:100%;min-height:36px;padding:7px 32px 7px 9px;border:1px solid #c8c8cd;border-radius:6px;background:#fff;color:#222;font:inherit';
 			const chevron = document.createElement('span');
-			chevron.innerHTML = chevronIcon;
+			chevron.append(svgIcon(chevronIcon));
 			chevron.style.cssText = 'position:absolute;right:10px;top:50%;width:16px;height:16px;transform:translateY(-50%);pointer-events:none;opacity:.7';
 			chevron.querySelector('svg')!.setAttribute('style', 'width:16px;height:16px');
 			const menu = document.createElement('div');
@@ -895,7 +896,7 @@ async function openEncryptDialog(scope: HTMLElement, withKey = false, range?: Ra
 			referenceBox.style.cssText = 'position:relative;margin:4px 0 0';
 			const paste = document.createElement('button');
 			paste.type = 'button';
-			paste.innerHTML = pasteIcon;
+			paste.append(svgIcon(pasteIcon));
 			paste.querySelector('svg')!.setAttribute('style', 'width:16px;height:16px');
 			paste.setAttribute('aria-label', 'Paste public key URL or website');
 			paste.title = 'Paste public key URL or website';
@@ -1395,7 +1396,7 @@ function scanComposeButtons(): void {
 					}
 					primaryLock = document.createElement('span');
 					primaryLock.style.cssText = 'display:inline-flex;align-items:center;flex:none;pointer-events:none';
-					primaryLock.innerHTML = lockIcon;
+					primaryLock.append(svgIcon(lockIcon));
 					primaryLock.querySelector('svg')?.setAttribute('style', 'display:block;width:13px;height:13px;stroke:currentColor');
 					lockHost.append(primaryLock);
 				}
@@ -1408,7 +1409,7 @@ function scanComposeButtons(): void {
 				const parentRect = parent.getBoundingClientRect();
 				primaryLock = document.createElement('span');
 				primaryLock.style.cssText = `position:absolute;left:${buttonRect.right - parentRect.left - 19}px;top:${buttonRect.top - parentRect.top + buttonRect.height / 2}px;transform:translateY(-50%);display:inline-flex;align-items:center;pointer-events:none;color:${getComputedStyle(button).color}`;
-				primaryLock.innerHTML = lockIcon;
+				primaryLock.append(svgIcon(lockIcon));
 				primaryLock.querySelector('svg')?.setAttribute('style', 'display:block;width:13px;height:13px;stroke:currentColor');
 				parent.append(primaryLock);
 			}
@@ -1464,9 +1465,7 @@ function scanNativeMenus(): void {
 			control.type = 'button';
 			control.setAttribute('aria-label', label);
 			control.style.cssText = 'display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:8px 16px;border:0;background:transparent;color:inherit;text-align:left;font:14px system-ui;cursor:pointer';
-			const iconHost = document.createElement('span');
-			iconHost.innerHTML = icon;
-			const svg = iconHost.firstElementChild as SVGElement;
+			const svg = svgIcon(icon);
 			svg.style.cssText = 'display:block;width:18px;height:18px;color:#5f3e9b';
 			const title = document.createElement('span');
 			title.textContent = label;
@@ -1516,9 +1515,7 @@ function scanNativeMenus(): void {
 			const item = document.createElement('button');
 			item.type = 'button';
 			item.style.cssText = 'display:flex;align-items:center;gap:12px;width:100%;min-height:38px;padding:8px 16px;border:0;background:transparent;color:#292733;text-align:left;font:14px system-ui;cursor:pointer';
-			const iconHost = document.createElement('span');
-			iconHost.innerHTML = icon;
-			const svg = iconHost.firstElementChild as SVGElement;
+			const svg = svgIcon(icon);
 			svg.style.cssText = 'display:block;width:17px;height:17px;color:#6d4aff';
 			const title = document.createElement('span');
 			title.textContent = label;
@@ -1564,9 +1561,7 @@ function scanNativeMenus(): void {
 		item.setAttribute('role', 'menuitem');
 		item.setAttribute('aria-label', label);
 		item.setAttribute('data-onion-menu-item', label);
-		const iconHost = document.createElement('span');
-		iconHost.innerHTML = icon;
-		const svg = iconHost.firstElementChild as SVGElement;
+		const svg = svgIcon(icon);
 		svg.style.cssText = 'width:18px;height:18px;color:#1a73e8';
 		const text = document.createElement('span');
 		text.textContent = label;
@@ -1642,7 +1637,9 @@ function scanPgp(): number {
 		const outline = darkSurface ? 'rgba(255,147,152,.65)' : 'rgba(185,29,36,.65)';
 		button.style.cssText = `display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:35px;margin:8px 0;padding:7px 12px;background:${fill};color:${foreground};border:1px solid ${outline};border-radius:999px;cursor:pointer;font:600 13px/18px system-ui`;
 		const setButton = (label: 'Show' | 'Hide', icon: string) => {
-			button.innerHTML = `${onionMark}<span>${label}</span>${icon}`;
+			const title = content.createElement('span');
+			title.textContent = label;
+			button.replaceChildren(svgIcon(onionMark), title, svgIcon(icon));
 			button.setAttribute('aria-label', label === 'Show' ? 'Show decrypted text' : 'Hide decrypted text');
 			button.querySelectorAll('svg').forEach((svg) => svg.setAttribute('style', 'display:block;width:16px;height:16px;flex:none'));
 		};
@@ -1732,7 +1729,9 @@ function scanSiteKeys(): void {
 		host.setAttribute('data-onion-control', '');
 		const root = host.attachShadow({ mode: 'closed' });
 		const button = document.createElement('button');
-		button.innerHTML = `<span>Inspect OpenPGP key</span>${keyIcon}`;
+		const title = document.createElement('span');
+		title.textContent = 'Inspect OpenPGP key';
+		button.append(title, svgIcon(keyIcon));
 		button.style.cssText = 'display:inline-flex;align-items:center;gap:7px;margin:6px;padding:8px 12px;background:#fff;color:#b91d24;border:1px solid #b91d24;border-radius:6px;cursor:pointer;font:600 13px system-ui;box-shadow:0 2px 8px #0002';
 		button.querySelector('svg')?.setAttribute('style', 'width:15px;height:15px');
 		button.addEventListener('click', async () => {

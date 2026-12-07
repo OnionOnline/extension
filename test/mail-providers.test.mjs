@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAIL_HOSTS, composeActionMode, isMailProviderUrl, isRoundcubePage, isSendDropdownMenu, isSendLabel } from '../lib/mail-providers.ts';
+import { MAIL_HOSTS, composeActionMode, isFreshdeskUrl, isMailProviderUrl, isRoundcubePage, isSendDropdownMenu, isSendLabel } from '../lib/mail-providers.ts';
 import { fallbackSigningIdentity, identityForSender, signingIdentityForSender } from '../lib/sender-identity.ts';
 import { splitRecipients } from '../lib/recipient-policy.ts';
 
@@ -30,6 +30,17 @@ test('path scoped webmail and numbered Rediff hosts remain limited to mail pages
 		'https://mail.google.com.evil.example/',
 		'http://mail.google.com/',
 	]) assert.equal(isMailProviderUrl(new URL(url)), false, url);
+});
+
+test('Freshdesk ticket pages use only the authorized Freshworks host suffixes', () => {
+	for (const suffix of ['myfreshworks.com', 'freshworks.com', 'freshdesk.com', 'freshchat.com', 'freshcaller.com', 'freshservice.com']) {
+		const url = new URL(`https://account.${suffix}/a/tickets/123`);
+		assert.equal(isFreshdeskUrl(url), true, url.href);
+		assert.equal(isMailProviderUrl(url), true, url.href);
+		assert.equal(isFreshdeskUrl(new URL(`https://account.${suffix}.example.net/a/tickets/123`)), false);
+		assert.equal(isFreshdeskUrl(new URL(`https://account.${suffix}/a/admin`)), false);
+	}
+	assert.equal(isFreshdeskUrl(new URL('http://account.freshdesk.com/a/tickets/123')), false);
 });
 
 test('Roundcube mail pages are detected on custom domains by core page markers', () => {

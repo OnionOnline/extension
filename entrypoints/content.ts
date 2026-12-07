@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { send } from '../lib/client';
 import { mailtoComposeLink, providerComposeLink } from '../lib/compose-link';
-import { composeActionMode, isMailProviderUrl, isRoundcubePage, isSendDropdownMenu, isSendLabel } from '../lib/mail-providers';
+import { composeActionMode, isFreshdeskUrl, isMailProviderUrl, isRoundcubePage, isSendDropdownMenu, isSendLabel } from '../lib/mail-providers';
 import { composeSender, fallbackSigningIdentity, identityForSender, signingIdentityForSender } from '../lib/sender-identity';
 import { splitRecipients } from '../lib/recipient-policy';
 import { recipientAccessNote, recipientTargets } from '../lib/recipient-targets';
@@ -169,6 +169,10 @@ function isRoundcube(): boolean {
 	return isRoundcubePage(document);
 }
 
+function isFreshdesk(): boolean {
+	return isFreshdeskUrl(new URL(location.href));
+}
+
 function isSupportedMailPage(): boolean {
 	return isMailProviderUrl(new URL(location.href)) || isRoundcube();
 }
@@ -322,9 +326,13 @@ function composerScope(element: Element): HTMLElement {
 		if (bodyField(node)) {
 			candidate ||= node;
 			const recipients = recipientEmails(node).length > 0;
+			if (isFreshdesk() && sendControl) {
+				const toPicker = node.querySelector('[aria-label="To combo box"], [placeholder="To combo box"]');
+				if (recipients || toPicker) return node;
+			}
 			// Gmail inline Reply and Forward place the recipient chips above the
 			// smallest ancestor containing the editor and Send button.
-			if (sendControl && !isYahooMail() && (location.hostname !== 'mail.google.com' || recipients)) return node;
+			if (sendControl && !isYahooMail() && !isFreshdesk() && (location.hostname !== 'mail.google.com' || recipients)) return node;
 			if (recipients) withRecipients ||= node;
 			if (node.matches('[role="dialog"], form, [data-testid*="compose"], [class*="compose" i], [data-compose-id]')) {
 				composeContainer ||= node;
@@ -335,6 +343,10 @@ function composerScope(element: Element): HTMLElement {
 	}
 	return (isYahooMail() ? withRecipients || composeContainer : composeContainer || withRecipients)
 		|| candidate || (element instanceof HTMLElement ? element.parentElement || document.body : document.body);
+}
+
+function isComposeSendLabel(label: string): boolean {
+	return isSendLabel(label) || (isFreshdesk() && label.trim() === 'Forward');
 }
 
 function bodyField(scope: HTMLElement): HTMLElement | null {
@@ -379,12 +391,30 @@ function recipientEmails(scope: HTMLElement): string[] {
 	if (isZohoMail()) selectors.push(ZOHO_RECIPIENT_CHIP);
 	if (isTutaMail()) selectors.push(TUTA_RECIPIENT_CHIP);
 	if (isRoundcube()) selectors.push('textarea[data-recipient-input]', 'ul.recipient-input li.recipient');
+	if (isFreshdesk()) selectors.push('[aria-label="To combo box"]', '[aria-label="Cc combo box"]', '[aria-label="Bcc combo box"]', '[placeholder="To combo box"]', '[placeholder="Cc combo box"]', '[placeholder="Bcc combo box"]');
 	for (const node of scope.querySelectorAll<HTMLElement>(selectors.join(','))) {
 		if (!node.getClientRects().length) continue;
 		if (node.closest('[name="from"], [aria-label^="From:" i], [aria-label^="From " i], [data-testid*="from-address" i]')) continue;
 		values.push(node.getAttribute('email') || '', node.getAttribute('data-email') || '',
 			node.getAttribute('data-hovercard-id') || '', node.getAttribute('title') || '',
 			node.getAttribute('aria-label') || '', vkChipAddress(node), fieldValue(node));
+	}
+	if (isFreshdesk()) {
+		const heading = scope.textContent?.slice(0, 1500) || '';
+		for (const match of heading.matchAll(/\b(?:To|Cc|Bcc)\s*:\s*([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi)) values.push(match[1]!);
+		const labels = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+		let node: Node | null;
+		while ((node = labels.nextNode())) {
+			if (!/^(?:To|Cc|Bcc)\s*:?$/i.test(node.textContent?.trim() || '')) continue;
+			let parent = node.parentElement;
+			for (let depth = 0; parent && parent !== scope && depth < 3; depth++, parent = parent.parentElement) {
+				if (parent.closest('[contenteditable], [data-onion-control]')) break;
+				if (parent.textContent && parent.textContent.length < 500 && parent.textContent.match(EMAIL)) {
+					values.push(parent.textContent);
+					break;
+				}
+			}
+		}
 	}
 	return [...new Set(values.flatMap((value) => value.match(EMAIL) || []).map((value) => value.toLowerCase()))];
 }
@@ -666,6 +696,12 @@ function sameRecipients(expected: string[], actual: string[]): boolean {
 async function sendPreparedDraft(scope: HTMLElement, sendButton: HTMLElement, recipients: string[]): Promise<void> {
 	await new Promise((resolve) => setTimeout(resolve, 150));
 	if (!sendButton.isConnected) throw new Error('The Send button changed. Review the encrypted draft and send it manually.');
+	if (isFreshdesk() && !recipientEmails(scope).length) {
+		const collapsed = [...scope.querySelectorAll<HTMLButtonElement>('button')]
+			.find((button) => button.getClientRects().length > 0 && button.textContent?.trim() === String(recipients.length));
+		collapsed?.click();
+		if (collapsed) await new Promise((resolve) => setTimeout(resolve, 0));
+	}
 	if (!sameRecipients(recipients, recipientEmails(scope))) {
 		throw new Error('Recipients changed during encryption. Review the encrypted draft and send it manually.');
 	}
@@ -699,7 +735,17 @@ function currentComposer(): HTMLElement | null {
 function isSendButton(element: Element): boolean {
 	const button = element.closest('button, [role="button"], input[type="submit"]') as HTMLElement | null;
 	if (!button) return false;
+	if (isFreshdesk() && /send and set as/i.test(`${button.textContent || ''} ${button.getAttribute('aria-label') || ''}`)) return false;
 	if (button.dataset.onionPrimarySend) return true;
+	if (isFreshdesk() && button.textContent?.trim() === 'Forward') {
+		let parent = button.parentElement;
+		for (let depth = 0; parent && parent !== document.body && depth < 6; depth++, parent = parent.parentElement) {
+			const editor = parent.querySelector<HTMLElement>('[contenteditable="true"], [contenteditable=""]');
+			if (parent.querySelector('[aria-label="To combo box"], [placeholder="To combo box"]') && editor
+				&& button.getBoundingClientRect().top >= editor.getBoundingClientRect().bottom - 20) return true;
+		}
+		return false;
+	}
 	return [button.getAttribute('aria-label'), button.getAttribute('title'),
 		button.getAttribute('value'), button.textContent].some((label) => label && isSendLabel(label));
 }
@@ -726,6 +772,10 @@ function sendInsertAnchor(button: HTMLElement): HTMLElement {
 
 function sendDropdown(button: HTMLElement): HTMLElement | null {
 	if (isYandexMail() || isFastmail()) return null;
+	if (isFreshdesk()) {
+		const dropdown = button.parentElement?.querySelector<HTMLElement>('button[aria-label="Send and set as"]');
+		if (dropdown) return dropdown;
+	}
 	if (isYahooMail() && button.matches('[data-test-id="compose-send-button"]')) {
 		return button.parentElement?.parentElement?.querySelector<HTMLElement>('[data-test-id="scheduled-send-menu-button"]') || null;
 	}
@@ -1212,7 +1262,7 @@ async function encryptAndSend(scope: HTMLElement, sendButton: HTMLElement): Prom
 	}
 }
 
-function syntheticSendActions(button: HTMLElement, scope: HTMLElement, openNativeSchedule?: () => void): SendMenuAction[] {
+function syntheticSendActions(button: HTMLElement, scope: HTMLElement, openNativeSchedule?: () => void, nativeActionLabel = 'Schedule send'): SendMenuAction[] {
 	const recipientMode = composeActionMode(showEncryptOnlyForOnion, splitRecipients(recipientEmails(scope)).onion.length);
 	const mode = isEncryptedDraft(scope) && recipientMode === 'primary' ? 'menu' : recipientMode;
 	const actions: SendMenuAction[] = [];
@@ -1228,7 +1278,7 @@ function syntheticSendActions(button: HTMLElement, scope: HTMLElement, openNativ
 		{ label: 'Sign message', icon: mailBadgeIcon, dividerBefore: actions.length > 0, run: () => startSigning(scope) },
 		{ label: 'Sign & Encrypt', icon: fileLockIcon, run: () => { void encryptDraft(scope, undefined, undefined, true); } },
 	);
-	if (openNativeSchedule) actions.push({ label: 'Schedule send', icon: sendIcon, dividerBefore: true, run: openNativeSchedule });
+	if (openNativeSchedule) actions.push({ label: nativeActionLabel, icon: sendIcon, dividerBefore: true, run: openNativeSchedule });
 	return actions;
 }
 
@@ -1285,8 +1335,8 @@ function scanComposeButtons(): void {
 		}
 		claimProviderComposeKey(scope);
 		syncTutaEncryptionNotice(scope);
-		const nativeDropdown = sendDropdown(button);
-		const fastmailDropdown = isFastmail() && button.matches('button.s-send')
+		const nativeDropdown = isFreshdesk() ? null : sendDropdown(button);
+		const reusedDropdown = isFreshdesk() ? sendDropdown(button) : isFastmail() && button.matches('button.s-send')
 			? button.parentElement?.querySelector<HTMLElement>('button.v-MenuButton.v-Button--mergeLeft')
 			: null;
 		if (!nativeDropdown && mode === 'none') {
@@ -1294,17 +1344,17 @@ function scanComposeButtons(): void {
 			continue;
 		}
 		if (existing) {
-			const sameFastmailDropdown = !isFastmail() || (fastmailDropdown
-				? existing.dropdown === fastmailDropdown
+			const sameReusedDropdown = !isFastmail() && !isFreshdesk() || (reusedDropdown
+				? existing.dropdown === reusedDropdown
 				: existing.dropdown.getAttribute('aria-label') === 'Onion Email send options');
-			if (existing.synthetic ? !nativeDropdown && existing.dropdown.isConnected && sameFastmailDropdown : existing.dropdown === nativeDropdown) { existing.refresh(); syncNativeMenu(button, mode); continue; }
+			if (existing.synthetic ? !nativeDropdown && existing.dropdown.isConnected && sameReusedDropdown : existing.dropdown === nativeDropdown) { existing.refresh(); syncNativeMenu(button, mode); continue; }
 			existing.restore();
 			composeButtonControls.delete(button);
 			if (activeNativeMenu?.button === button) { clearNativeMenu(); activeNativeMenu = null; }
 		}
 		let synthetic: ReturnType<typeof createSyntheticSendMenu> | null = null;
 		if (!nativeDropdown) {
-			synthetic = createSyntheticSendMenu(button, chevronIcon, () => syntheticSendActions(button, scope, fastmailDropdown ? () => synthetic?.openNative() : undefined), fastmailDropdown);
+			synthetic = createSyntheticSendMenu(button, chevronIcon, () => syntheticSendActions(button, scope, reusedDropdown ? () => synthetic?.openNative() : undefined, isFreshdesk() ? 'Freshdesk send options' : 'Schedule send'), reusedDropdown);
 		}
 		const dropdown = nativeDropdown || synthetic!.dropdown;
 		if (synthetic) syntheticSendMenus.set(button, synthetic.dispose);
@@ -1325,7 +1375,7 @@ function scanComposeButtons(): void {
 			const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
 			let node: Node | null;
 			while ((node = walker.nextNode())) {
-				if (isSendLabel(node.textContent || '')) { labelNode = node as Text; originalLabel = node.textContent || ''; break; }
+				if (isComposeSendLabel(node.textContent || '')) { labelNode = node as Text; originalLabel = node.textContent || ''; break; }
 			}
 		}
 		const currentLabel = (): Text | null => {
@@ -1333,7 +1383,7 @@ function scanComposeButtons(): void {
 			const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
 			let node: Node | null;
 			while ((node = walker.nextNode())) {
-				if (isSendLabel(node.textContent || '') || node.textContent?.replace(/\s+/g, ' ').trim() === 'Encrypt & Send') {
+				if (isComposeSendLabel(node.textContent || '') || node.textContent?.replace(/\s+/g, ' ').trim() === 'Encrypt & Send') {
 					labelNode = node as Text;
 					return labelNode;
 				}

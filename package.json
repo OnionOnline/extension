@@ -1,6 +1,6 @@
 {
 	"name": "onion-email-extension",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"private": true,
 	"type": "module",
 	"scripts": {
@@ -24,7 +24,7 @@
 	},
 	"devDependencies": {
 		"typescript": "^7.0.2",
-		"web-ext": "^10.8.0",
+		"web-ext": "^10.9.0",
 		"wxt": "^0.21.5"
 	}
 }

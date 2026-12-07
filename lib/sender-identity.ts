@@ -1,4 +1,5 @@
 import type { Identity } from './types';
+import { isFreshdeskUrl } from './mail-providers.ts';
 
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
@@ -55,6 +56,13 @@ export function composeSender(scope: HTMLElement, page: Document = document): st
 		const found = address(value || element.getAttribute('email') || element.getAttribute('data-email') ||
 			element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent);
 		if (found) return found;
+	}
+	if (page.location?.href && isFreshdeskUrl(new URL(page.location.href))) {
+		for (const button of scope.querySelectorAll<HTMLButtonElement>('button')) {
+			if (button.matches('[aria-label*="combo box" i]')) continue;
+			const found = address(button.textContent);
+			if (found) return found;
+		}
 	}
 	if (['mail.yandex.com', 'mail.yandex.ru'].includes(page.location?.hostname || '')) {
 		const sender = yandexSender(scope);

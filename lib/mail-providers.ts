@@ -35,10 +35,23 @@ const MAIL_PATHS: Record<string, readonly string[]> = {
 
 const MAIL_HOST_SET = new Set<string>(MAIL_HOSTS);
 
+const FRESHDESK_HOST_SUFFIXES = [
+	'myfreshworks.com', 'freshworks.com', 'freshdesk.com',
+	'freshchat.com', 'freshcaller.com', 'freshservice.com',
+] as const;
+
+export function isFreshdeskUrl(url: URL): boolean {
+	if (url.protocol !== 'https:') return false;
+	const host = url.hostname.toLowerCase();
+	return FRESHDESK_HOST_SUFFIXES.some((suffix) => host.endsWith(`.${suffix}`))
+		&& /^\/(?:a\/tickets|helpdesk\/tickets)(?:\/|$)/.test(url.pathname);
+}
+
 export function isMailProviderUrl(url: URL): boolean {
 	if (url.protocol !== 'https:') return false;
 	const host = url.hostname.toLowerCase();
 	if (MAIL_HOST_SET.has(host)) return true;
+	if (isFreshdeskUrl(url)) return true;
 	if (/^f\d+mail\.rediff\.com$/.test(host)) return true;
 	const paths = MAIL_PATHS[host];
 	if (!paths) return false;

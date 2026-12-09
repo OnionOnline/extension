@@ -177,20 +177,20 @@ function validateToolkitReference(): void {
 	clearTimeout(referenceValidationTimer);
 	if (!reference) { toolkitReferenceStatus.textContent = ''; toolkitReferenceStatus.hidden = true; return; }
 	toolkitReferenceStatus.hidden = false;
-	toolkitReferenceStatus.style.color = '#777';
+	toolkitReferenceStatus.style.color = 'var(--status-muted)';
 	toolkitReferenceStatus.textContent = email ? 'Checking for a matching public key…' : 'Enter a recipient to check this key.';
 	if (!email) return;
 	referenceValidationTimer = window.setTimeout(async () => {
 		try {
 			const result = await send<KeyReferenceValidation>({ type: 'validateKeyReference', email, reference });
 			if (version !== referenceValidationVersion || toolkitView.hidden) return;
-			toolkitReferenceStatus.style.color = result.matched ? '#17663e' : '#b91d24';
+			toolkitReferenceStatus.style.color = result.matched ? 'var(--status-ok)' : 'var(--status-error)';
 			toolkitReferenceStatus.textContent = result.matched
 				? `Public key found for ${email}${result.fingerprint ? ` · ${result.fingerprint.slice(-16)}` : ''}.`
 				: `A public key was found, but it does not contain ${email}.`;
 		} catch (error) {
 			if (version !== referenceValidationVersion || toolkitView.hidden) return;
-			toolkitReferenceStatus.style.color = '#b91d24';
+			toolkitReferenceStatus.style.color = 'var(--status-error)';
 			toolkitReferenceStatus.textContent = error instanceof Error ? error.message : String(error);
 		}
 	}, 500);
@@ -319,7 +319,7 @@ toolkitPasteReference.addEventListener('click', async () => {
 		toolkitReference.dispatchEvent(new Event('input', { bubbles: true }));
 	} catch (error) {
 		toolkitReferenceStatus.hidden = false;
-		toolkitReferenceStatus.style.color = '#b91d24';
+		toolkitReferenceStatus.style.color = 'var(--status-error)';
 		toolkitReferenceStatus.textContent = error instanceof Error ? error.message : 'Could not read the clipboard.';
 	}
 });

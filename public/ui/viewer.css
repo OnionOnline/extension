@@ -2,6 +2,7 @@
 	font: 14px/1.45 system-ui, -apple-system, sans-serif;
 	color: #25252b;
 	background: #f6f6f7;
+	color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -22,3 +23,10 @@ button:focus-visible { outline: 2px solid #ad1e24; outline-offset: 2px; }
 button:disabled { opacity: .55; cursor: default; }
 #status { margin: 12px 0 0; color: #9c2025; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) {
+	:root { color: #f2f2f5; background: #18191e; color-scheme: dark; }
+	.intro p, #signing-key-id { color: #b8bac3; }
+	input, select { background: #292b33; color: #f2f2f5; border-color: #555761; }
+	input::placeholder { color: #a7a9b4; }
+	#status { color: #ff9da2; }
+}

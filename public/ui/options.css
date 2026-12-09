@@ -1,4 +1,4 @@
-:root{font:14px/1.45 system-ui,-apple-system,sans-serif;color:#23232a;background:#f6f6f7}
+:root{font:14px/1.45 system-ui,-apple-system,sans-serif;color:#23232a;background:#f6f6f7;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0}
 main{width:min(760px,100%);margin:0 auto;padding:28px 20px 48px}
@@ -75,3 +75,23 @@ button.primary:hover{background:#c92227}
 .info-links{display:flex;flex-wrap:wrap;gap:8px 18px;padding-top:13px;border-top:1px solid #ededf0}.info-links a{color:#9c2025;font-size:13px;font-weight:600;text-decoration:none}.info-links a:hover{text-decoration:underline}
 #status{margin:0;min-height:20px;color:#a11e25}
 @media(max-width:600px){main{padding:18px 12px 32px}section{padding:16px}.field-row{flex-wrap:wrap}.field-row>input,.field-row>select{flex-basis:100%}.field-row>button{width:100%}.item{align-items:flex-start;flex-wrap:wrap}.item select{max-width:none;width:100%}.info-row{grid-template-columns:1fr auto}.info-row strong{grid-column:1/-1}.generate-grid{grid-template-columns:1fr}}
+@media (prefers-color-scheme: dark){
+	:root{color:#f2f2f5;background:#18191e;color-scheme:dark}
+	.page-header p,section p,.utility-panel summary small,.utility-content>p,.option-check small,.item .item-main small{color:#b8bac3}
+	section,.utility-panel{background:#22242b;border-color:#484a55;box-shadow:none}
+	.utility-content,.list,.item,.info-row+.info-row,.info-links{border-color:#484a55}
+	.utility-panel.unavailable{background:#342326;border-color:#78444a}
+	.utility-panel.unavailable summary,.utility-panel.unavailable .connection-state,.utility-panel.unavailable summary small,#status{color:#ff9da2}
+	.utility-panel.unavailable .utility-content{border-top-color:#78444a}
+	.setup a,.info-links a{color:#ff858a}
+	input,select,textarea,.command-row textarea{background:#292b33;color:#f2f2f5;border-color:#555761}
+	input::placeholder,textarea::placeholder{color:#a7a9b4}
+	input:disabled,select:disabled{background:#22242a;color:#a8aab3}
+	button{background:#2b2d35;color:#f2f2f5;border-color:#555761}
+	button:hover{background:#393b45}
+	button.primary{background:#e52d2f;border-color:#e52d2f;color:#fff}
+	button.primary:hover{background:#c92227}
+	.info-row code{color:#d7d8df}
+	.icon,.chevron{filter:invert(1)}
+	.primary .icon{filter:brightness(0) invert(1)}
+}

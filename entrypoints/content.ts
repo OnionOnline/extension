@@ -18,6 +18,7 @@ import pasteIcon from '../public/lucide/clipboard-paste.svg?raw';
 import chevronIcon from '../public/lucide/chevron-down.svg?raw';
 import eyeIcon from '../public/lucide/eye.svg?raw';
 import eyeOffIcon from '../public/lucide/eye-off.svg?raw';
+import xIcon from '../public/lucide/x.svg?raw';
 import onionMark from '../public/onion-mark.svg?raw';
 import type { Identity, KeyDiscoveryContext, KeyReferenceValidation, KeySource, Keyring, PageContext, Preferences, RecipientKeyOverride, Request } from '../lib/types';
 
@@ -1680,12 +1681,23 @@ function scanPgp(): number {
 		host.setAttribute('data-onion-control', '');
 		const root = host.attachShadow({ mode: 'closed' });
 		const button = content.createElement('button');
+		const dismissButton = content.createElement('button');
+		const controls = content.createElement('span');
 		const [red = 0, green = 0, blue = 0] = (getComputedStyle(node).color.match(/\d+/g) || []).slice(0, 3).map(Number);
 		const darkSurface = red + green + blue > 450;
 		const fill = darkSurface ? 'rgba(229,45,47,.14)' : 'rgba(229,45,47,.08)';
 		const foreground = darkSurface ? '#ff9398' : '#b91d24';
 		const outline = darkSurface ? 'rgba(255,147,152,.65)' : 'rgba(185,29,36,.65)';
-		button.style.cssText = `display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:35px;margin:8px 0;padding:7px 12px;background:${fill};color:${foreground};border:1px solid ${outline};border-radius:999px;cursor:pointer;font:600 13px/18px system-ui`;
+		controls.style.cssText = `display:inline-flex;align-items:center;min-height:35px;margin:8px 0;background:${fill};color:${foreground};border:1px solid ${outline};border-radius:999px;font:600 13px/18px system-ui`;
+		button.type = 'button';
+		button.style.cssText = `display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:33px;padding:7px 10px 7px 12px;background:none;color:inherit;border:0;border-radius:999px 0 0 999px;cursor:pointer;font:inherit`;
+		dismissButton.type = 'button';
+		dismissButton.style.cssText = `display:inline-flex;align-items:center;justify-content:center;min-width:31px;min-height:33px;padding:7px 8px;background:none;color:inherit;border:0;border-left:1px solid ${outline};border-radius:0 999px 999px 0;cursor:pointer;font:inherit`;
+		dismissButton.setAttribute('aria-label', 'Dismiss decryption control and show original text');
+		dismissButton.setAttribute('title', 'Show original text');
+		const dismissIcon = svgIcon(xIcon);
+		dismissIcon.setAttribute('style', 'display:block;width:15px;height:15px;flex:none');
+		dismissButton.append(dismissIcon);
 		const setButton = (label: 'Show' | 'Hide', icon: string) => {
 			const title = content.createElement('span');
 			title.textContent = label;
@@ -1698,24 +1710,30 @@ function scanPgp(): number {
 		plaintext.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:inherit';
 		plaintext.hidden = true;
 		let decrypted = false;
+		let dismissed = false;
 		const originalDisplay = node.style.display;
 		const showPlaintext = () => {
+			if (dismissed || !host.isConnected) return;
 			node.style.display = 'none';
 			plaintext.hidden = false;
 			setButton('Hide', eyeOffIcon);
 		};
 		const decrypt = async (interactive = false) => {
+			if (dismissed) return;
 			if (decrypted) { showPlaintext(); return; }
 			button.disabled = true;
 			try {
-				plaintext.textContent = await send<string>({ type: 'decrypt', text: match[0] });
+				const result = await send<string>({ type: 'decrypt', text: match[0] });
+				if (dismissed) return;
+				plaintext.textContent = result;
 				decrypted = true;
 				showPlaintext();
 			} catch (error) {
-				if (interactive) {
+				if (interactive && !dismissed) {
 					const failure = error as Error & { code?: string };
 					if (failure.code === 'PASSPHRASE_REQUIRED') {
 						await openPassphrasePrompt(match[0], (result) => {
+							if (dismissed) return;
 							plaintext.textContent = result;
 							decrypted = true;
 							showPlaintext();
@@ -1735,7 +1753,17 @@ function scanPgp(): number {
 				setButton('Show', eyeIcon);
 			}
 		});
-		root.append(plaintext, button);
+		dismissButton.addEventListener('click', (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			dismissed = true;
+			node.style.display = originalDisplay;
+			plaintext.hidden = true;
+			if (lastPgpHost === host) lastPgpHost = null;
+			host.remove();
+		});
+		controls.append(button, dismissButton);
+		root.append(plaintext, controls);
 		node.after(host);
 		node.addEventListener('pointerenter', () => { lastPgpHost = host; });
 		node.addEventListener('focusin', () => { lastPgpHost = host; });

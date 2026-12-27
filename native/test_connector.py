@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
+import tarfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,6 +19,7 @@ import connector
 import discovery
 import engines
 import install
+import registration
 from pgp_packets import (
 	MAX_FRAME,
 	Error,
@@ -272,14 +273,14 @@ class ConnectorTests(unittest.TestCase):
 
 	def test_release_refuses_bad_checksum_and_unexpected_files(self):
 		with tempfile.TemporaryDirectory() as tmp:
-			z = Path(tmp) / 'archive.zip'
+			z = Path(tmp) / 'archive.tar.gz'
 			m = Path(tmp) / 'manifest'
-			with zipfile.ZipFile(z, 'w') as archive:
-				archive.writestr('../outside', 'bad')
-			m.write_text('0' * 64 + '  archive.zip')
+			with tarfile.open(z, 'w:gz') as archive:
+				archive.addfile(tarfile.TarInfo('../outside'))
+			m.write_text('0' * 64 + '  archive.tar.gz')
 			with self.assertRaisesRegex(ValueError, 'checksum'):
 				release.unpack(z, m, Path(tmp))
-			m.write_text(hashlib.sha256(z.read_bytes()).hexdigest() + '  archive.zip')
+			m.write_text(hashlib.sha256(z.read_bytes()).hexdigest() + '  archive.tar.gz')
 			with self.assertRaisesRegex(ValueError, 'contents'):
 				release.unpack(z, m, Path(tmp))
 			with patch.object(
@@ -299,9 +300,9 @@ class ConnectorTests(unittest.TestCase):
 		):
 			system = platform.system()
 			browsers = ['firefox', 'brave', 'chrome']
-			directory = setup_native.installed_host_directory(system)
+			directory = registration.installed_host_directory(system)
 			with install.Installation() as tx:
-				host = setup_native.install_host_files(ROOT, system, tx)
+				host = setup_native.build_host(system, directory, tx)
 				install.register(tx, host, system, browsers, install.CHROME_ID)
 			for b in browsers:
 				self.assertTrue(install.valid(b, system, host, install.CHROME_ID))

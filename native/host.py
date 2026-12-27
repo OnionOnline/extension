@@ -145,4 +145,10 @@ def main():
 
 
 if __name__ == '__main__':
-	main()
+	# Browser invocations always identify their caller first and use framed stdio.
+	if getattr(sys, 'frozen', False) and sys.argv[1:2] == ['--register']:
+		from registration import register_bundle
+
+		register_bundle(sys.argv[2:])
+	else:
+		main()

@@ -6,46 +6,42 @@ The desktop extension uses the local native messaging host `email.onion.gpg`. It
 
 ## Install a verified release
 
-Use **Settings → Connection → All detected browsers → Copy command** in a tagged build. Run it in Terminal or PowerShell under your regular account. It requires Python 3.10+ and a recent authenticated [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). Use only a [release](https://github.com/OnionOnline/extension/releases) with native assets for your system.
+1. Open **Onion Email → Settings → Connection** in a desktop browser. If your copy still shows a `gh release download 0.1.4` command, update first. [0.1.4](https://github.com/OnionOnline/extension/releases/tag/0.1.4) shipped only the browser archives. Installing the GitHub CLI cannot supply the missing files.
+2. In 0.1.5 or later, check **System**, choose **All detected browsers** or one browser and click **Copy script**. For an unpacked Chromium extension, copy the script from that browser so it includes the exact extension ID.
+3. Paste the entire script into the shell listed below and run it as your regular user. You do not need a package manager, GitHub account, GitHub CLI, Python, or a separate setup program.
+4. Restart the browser and open Settings. **Connected** confirms a successful browser exchange. Choose **Refresh applications** and check your identity's full fingerprint.
 
-If you already have a trusted source checkout, replace `TAG` with that exact version and run the verifier directly.
+| System | Where to paste | Tools used |
+| --- | --- | --- |
+| macOS | Terminal, using zsh or bash | `curl`, `shasum`, `tar`, `mktemp`, `uname` |
+| Linux | Terminal, using sh, bash or zsh | `curl` or `wget`, `sha256sum` or `shasum`, `tar` with gzip support, `mktemp`, `uname` |
+| Windows | Windows PowerShell or PowerShell 7 | `Invoke-WebRequest`, `Get-FileHash`, [Windows tar](https://learn.microsoft.com/en-us/windows/tar/) |
+
+The script detects x64 or ARM64 and downloads the matching connector archive from the exact [release](https://github.com/OnionOnline/extension/releases). It verifies the SHA-256 digest embedded in the installed extension **before extraction**. The archive contains the native messaging host, runtime files, rPGP helper and license notices. The host registers itself for the selected browsers and checks that it starts. The script removes its temporary files, including on failure.
+
+If the checksum fails, stop and check the version. If a minimal Linux installation lacks a required command, the script reports which tool is missing. No system packages are installed or changed.
+
+### Optional attestation check
+
+From a trusted checkout, use Python 3.10+ and an authenticated [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) to verify and install a native archive. Replace `TAG` with a release tag that includes native assets.
 
 ```bash
-python3 scripts/install-release.py TAG
+python3 -I scripts/install-release.py TAG
 ```
 
 ```powershell
-py -3 scripts/install-release.py TAG
+py -3 -I scripts/install-release.py TAG
 ```
 
-The generated command verifies the downloaded bootstrap against the GitHub Actions identity for `OnionOnline/extension/.github/workflows/native-release.yml` and the selected tag. The bootstrap repeats the attestation check on the platform checksum manifest, verifies the archive SHA-256, and accepts only the expected files. Trust derives from the GitHub CLI’s trusted signing roots and the repository, workflow and tag constraints. Keep the release workflow and release tags protected. A verification failure stops setup.
-
-Restart your browser. Open Settings to pair, refresh applications, and check the full fingerprint of your identity. A validated manifest confirms the registration file. A **Connected** result in Settings confirms the extension exchanged messages with its host.
+This verifier checks the attestation on the platform checksum manifest against the GitHub Actions identity for `OnionOnline/extension/.github/workflows/native-release.yml` and the selected tag. It verifies the archive SHA-256 and accepts only the expected files.
 
 ## Development setup
 
-Install a local OpenPGP application if needed. From a reviewed checkout, the universal command is
+The copied script in a development build runs from the project root using the locally built `dist/onion-native-<platform>-<architecture>.tar.gz` and matching `.sha256` file. Only use files from a trusted local build. See [Contributing](../CONTRIBUTING.md#releases) for build instructions.
 
-```bash
-python3 scripts/setup-native.py
-```
+For source testing without an archive, use `python3 -I scripts/setup-native.py` from a reviewed checkout with Python 3.10 or later. Windows source builds use `py -3 -I scripts/setup-native.py` and require PyInstaller. Build the optional helper with `cargo build --manifest-path native/rpgp/Cargo.toml --release --locked` before running the source script.
 
-Windows source builds need PyInstaller installed explicitly, then `py -3 scripts/setup-native.py`. Verified Windows packages include the launcher. Users do not need a Rust compiler. A developer can build the optional standalone helper before setup with `cargo build --manifest-path native/rpgp/Cargo.toml --release --locked`.
-
-The transitional command below downloads the current main branch without a release attestation. Review the source before use. Development builds also generate a PowerShell command in Settings.
-
-```bash
-(
-	temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/onion-email.XXXXXX")" || exit 1
-	trap 'rm -rf "$temp_dir"' EXIT
-	curl --fail --location --silent --show-error \
-		'https://github.com/OnionOnline/extension/archive/refs/heads/main.tar.gz' \
-		-o "$temp_dir/source.tar.gz" &&
-	mkdir "$temp_dir/source" &&
-	tar -xzf "$temp_dir/source.tar.gz" -C "$temp_dir/source" --strip-components=1 &&
-	python3 "$temp_dir/source/scripts/setup-native.py"
-)
-```
+These options apply to the source script and to the connector's `--register` command.
 
 | Setup option | Effect |
 | --- | --- |

@@ -12,10 +12,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  native:
+    uses: ./.github/workflows/native-release.yml
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
   package:
+    needs: native
     runs-on: ubuntu-latest
     env:
       WXT_NATIVE_RELEASE: ${{ github.event.release.tag_name }}
+      WXT_NATIVE_SHA256: ${{ needs.native.outputs.checksums }}
     permissions:
       contents: write
     steps:
@@ -66,7 +76,7 @@ jobs:
 
   submit-firefox:
     if: ${{ !github.event.release.prerelease }}
-    needs: package
+    needs: [native, package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -81,11 +91,14 @@ jobs:
         run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "onion-email-extension-*-firefox-mv3.zip" --dir dist
       - name: Prepare Mozilla submission
         env:
+          WXT_NATIVE_SHA256: ${{ needs.native.outputs.checksums }}
           AMO_METADATA_JSON: ${{ vars.AMO_METADATA_JSON }}
         run: |
           unzip -q "dist/onion-email-extension-${GITHUB_REF_NAME}-firefox-mv3.zip" -d dist/firefox-mv3
           node -e 'const m=require("./dist/firefox-mv3/manifest.json"); if (m.browser_specific_settings?.gecko?.id !== "extension@onion.email" || !m.browser_specific_settings.gecko.data_collection_permissions?.required?.length) throw new Error("Firefox manifest needs its add-on ID and data collection declaration")'
           git archive --format=zip --output=dist/firefox-source.zip HEAD
+          printf 'WXT_NATIVE_RELEASE=%s\nWXT_NATIVE_SHA256=%s\n' "$GITHUB_REF_NAME" "$WXT_NATIVE_SHA256" > .env.production
+          zip -q dist/firefox-source.zip .env.production
           if [ -n "$AMO_METADATA_JSON" ]; then
             printf '%s' "$AMO_METADATA_JSON" > dist/amo-metadata.json
             node -e 'JSON.parse(require("node:fs").readFileSync("dist/amo-metadata.json", "utf8"))'

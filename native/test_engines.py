@@ -118,6 +118,8 @@ class EngineTests(unittest.TestCase):
 		p.probe()
 		if not p.pq_enc:
 			self.skipTest('LibrePGP hybrid encryption unavailable')
+		if os.name == 'nt' and shutil.which('gpgconf'):
+			self.addCleanup(self.run_cli, ['gpgconf', '--homedir', home, '--kill', 'all'])
 		self.run_cli(
 			[
 				p.path,

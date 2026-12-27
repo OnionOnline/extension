@@ -1,9 +1,25 @@
 export type NativeSystem = 'macos' | 'linux' | 'windows';
 export type NativeBrowser = 'auto' | 'brave' | 'opera' | 'vivaldi' | 'chrome' | 'chromium' | 'edge' | 'firefox';
 
-const SOURCE = 'https://github.com/OnionOnline/extension/archive/refs/heads/main';
+const platforms = { macos: 'darwin', linux: 'linux', windows: 'windows' } as const;
 
-export function nativeSetupCommand(system: NativeSystem, browser: NativeBrowser, extensionId = '', releaseTag = ''): string {
+export function connectorHashes(json: string): Record<string, string> {
+	const hashes = JSON.parse(json || '{}');
+	for (const system of Object.values(platforms)) {
+		for (const arch of ['x64', 'arm64']) {
+			const hash = hashes?.[`${system}-${arch}`];
+			if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) {
+				throw new Error(`Missing or invalid connector checksum for ${system}-${arch}.`);
+			}
+		}
+	}
+	return hashes;
+}
+
+export function nativeSetupCommand(
+	system: NativeSystem, browser: NativeBrowser, extensionId = '', releaseTag = '', checksums = '',
+): string {
+	if (!Object.hasOwn(platforms, system)) throw new Error('Unsupported system.');
 	if (!['auto', 'chrome', 'chromium', 'brave', 'vivaldi', 'opera', 'edge', 'firefox'].includes(browser)) {
 		throw new Error('Unsupported browser.');
 	}
@@ -11,19 +27,81 @@ export function nativeSetupCommand(system: NativeSystem, browser: NativeBrowser,
 	if (!gecko && !/^[a-p]{32}$/.test(extensionId)) {
 		throw new Error('A 32-character Chromium extension ID is required.');
 	}
-	const argumentsText = `--browser ${browser}${gecko ? '' : ` --extension-id ${extensionId}`}`;
-	if (releaseTag) {
-		if (!/^v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(releaseTag)) throw new Error('Invalid release tag.');
-		const repo = 'OnionOnline/extension';
-		const get = `gh release download ${releaseTag} --repo ${repo} --pattern install-release.py`;
-		const verify = `--repo ${repo} --signer-workflow ${repo}/.github/workflows/native-release.yml --source-ref refs/tags/${releaseTag} --deny-self-hosted-runners`;
-		if (system === 'windows') {
-			return `& { $dir=Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null; try { ${get} --dir $dir; if ($LASTEXITCODE) { throw 'Download failed' }; $file=Join-Path $dir 'install-release.py'; gh attestation verify $file ${verify}; if ($LASTEXITCODE) { throw 'Verification failed' }; py -3 -I $file ${releaseTag} ${argumentsText}; if ($LASTEXITCODE) { throw 'Installation failed' } } finally { Remove-Item -LiteralPath $dir -Recurse -Force } }`;
-		}
-		return `( set -e; temp_dir="$(mktemp -d)" || exit 1; trap 'rm -rf "$temp_dir"' EXIT; ${get} --dir "$temp_dir" && gh attestation verify "$temp_dir/install-release.py" ${verify} && python3 -I "$temp_dir/install-release.py" ${releaseTag} ${argumentsText} )`;
-	}
+	const args = `--browser ${browser}${gecko ? '' : ` --extension-id ${extensionId}`}`;
+	if (releaseTag && !/^v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(releaseTag)) throw new Error('Invalid release tag.');
+	const platform = platforms[system];
+	const hashes = releaseTag ? connectorHashes(checksums) : null;
+	const url = `https://github.com/OnionOnline/extension/releases/download/${releaseTag}/onion-native-${platform}-`;
+	const arm64 = hashes?.[platform + '-arm64'];
+	const x64 = hashes?.[platform + '-x64'];
+
 	if (system === 'windows') {
-		return `& { $tempDir=Join-Path ([System.IO.Path]::GetTempPath()) ('onion-email-' + [guid]::NewGuid().ToString('N')); try { New-Item -ItemType Directory -Path $tempDir -Force | Out-Null; $archive=Join-Path $tempDir 'source.zip'; Invoke-WebRequest -Uri '${SOURCE}.zip' -OutFile $archive -ErrorAction Stop; Expand-Archive -LiteralPath $archive -DestinationPath $tempDir -ErrorAction Stop; $setup=Join-Path $tempDir 'extension-main/scripts/setup-native.py'; if (-not (Test-Path -LiteralPath $setup)) { throw 'Onion Email setup file is missing from the downloaded archive.' }; py -3 $setup ${argumentsText}; if ($LASTEXITCODE -ne 0) { throw 'Could not install Onion Email native host.' } } finally { Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue } }`;
+		const source = hashes ? `$archive = Join-Path $dir 'connector.tar.gz'
+		Invoke-WebRequest -UseBasicParsing -Uri "${url}$arch.tar.gz" -OutFile $archive`
+			: `$base = Join-Path $PWD "dist/onion-native-windows-$arch"
+		$archive = "$base.tar.gz"
+		$expected = (Get-Content -LiteralPath "$base.sha256" -TotalCount 1).Split(' ')[0]`;
+		return `& {
+	$ErrorActionPreference = 'Stop'
+	$ProgressPreference = 'SilentlyContinue'
+	$cpu = $env:PROCESSOR_ARCHITEW6432
+	if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
+	switch ($cpu) {
+		'ARM64' { $arch = 'arm64'${hashes ? `; $expected = '${arm64}'` : ''} }
+		'AMD64' { $arch = 'x64'${hashes ? `; $expected = '${x64}'` : ''} }
+		default { throw 'Onion Email requires x64 or ARM64.' }
 	}
-	return `( temp_dir="$(mktemp -d "\${TMPDIR:-/tmp}/onion-email.XXXXXX")" || exit 1; trap 'rm -rf "$temp_dir"' EXIT; curl --fail --location --silent --show-error '${SOURCE}.tar.gz' -o "$temp_dir/source.tar.gz" && mkdir "$temp_dir/source" && tar -xzf "$temp_dir/source.tar.gz" -C "$temp_dir/source" --strip-components=1 && python3 "$temp_dir/source/scripts/setup-native.py" ${argumentsText} )`;
+	$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+	New-Item -ItemType Directory -Path $dir | Out-Null
+	try {
+		${source}
+		if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+			throw 'Onion Email connector checksum mismatch.'
+		}
+		tar.exe -xzf $archive -C $dir
+		if ($LASTEXITCODE -ne 0) { throw 'Could not extract the connector.' }
+		& (Join-Path $dir 'host.exe') --register ${args}
+		if ($LASTEXITCODE -ne 0) { throw "Registration failed ($LASTEXITCODE)." }
+	} finally {
+		Remove-Item -LiteralPath $dir -Recurse -Force
+	}
+}`;
+	}
+
+	const source = hashes ? `archive="$dir/connector.tar.gz"
+	url="${url}$arch.tar.gz"
+	if command -v curl >/dev/null; then
+		curl -q -fsSL --proto '=https' "$url" -o "$archive"
+	elif command -v wget >/dev/null; then
+		wget --https-only -O "$archive" "$url"
+	else
+		echo 'This script needs curl or wget.' >&2
+		exit 1
+	fi`
+		: `base="$PWD/dist/onion-native-${platform}-$arch"
+	archive="$base.tar.gz"
+	read -r expected rest < "$base.sha256"`;
+	return `(
+	set -e
+	umask 077
+	case "$(uname -m)" in
+		arm64|aarch64) arch=arm64${hashes ? `; expected=${arm64}` : ''} ;;
+		x86_64|amd64) arch=x64${hashes ? `; expected=${x64}` : ''} ;;
+		*) echo 'Onion Email requires x64 or ARM64.' >&2; exit 1 ;;
+	esac
+	dir="$(mktemp -d)" || exit 1
+	trap 'rm -rf "$dir"' EXIT
+	${source}
+	if command -v sha256sum >/dev/null; then
+		sum="$(sha256sum < "$archive")"
+	elif command -v shasum >/dev/null; then
+		sum="$(shasum -a 256 < "$archive")"
+	else
+		echo 'This script needs sha256sum or shasum.' >&2
+		exit 1
+	fi
+	[ "\${sum%% *}" = "$expected" ] || { echo 'Onion Email connector checksum mismatch.' >&2; exit 1; }
+	tar -xzf "$archive" -C "$dir"
+	"$dir/host" --register ${args}
+)`;
 }

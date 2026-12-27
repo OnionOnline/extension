@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,6 +26,29 @@ def gpg(args, data=b''):
 	return subprocess.run(
 		['gpg', '--batch', *args], input=data, check=True, capture_output=True, timeout=45
 	).stdout
+
+
+@contextmanager
+def keyring():
+	with tempfile.TemporaryDirectory() as home:
+		try:
+			yield home
+		finally:
+			# Stop only this disposable store's processes before Windows removes its files.
+			subprocess.run(['gpgconf', '--homedir', home, '--kill', 'all'], timeout=20, check=True)
+
+
+def generate_test_key(uid, usage, passphrase=b'\n'):
+	try:
+		subprocess.run(
+			[
+				'gpg', '--homedir', os.environ['GNUPGHOME'], '--batch', '--pinentry-mode', 'loopback',
+				'--passphrase-fd', '0', '--quick-generate-key', uid, 'rsa2048', usage, '1d',
+			],
+			input=passphrase, check=True, capture_output=True, timeout=60,
+		)
+	except subprocess.CalledProcessError as error:
+		raise AssertionError(error.stderr.decode(errors='replace')) from error
 
 
 class HostTests(unittest.TestCase):
@@ -108,28 +132,11 @@ class HostTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgconf'), 'GnuPG CLI required')
 	def test_gpg_round_trip(self):
-		with tempfile.TemporaryDirectory() as home:
+		with keyring() as home:
 			old = os.environ.get('GNUPGHOME')
 			os.environ['GNUPGHOME'] = home
 			try:
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase',
-						'',
-						'--quick-generate-key',
-						'Test User <test@example.com>',
-						'rsa2048',
-						'encr',
-						'1d',
-					],
-					check=True,
-					capture_output=True,
-					timeout=30,
-				)
+				generate_test_key('Test User <test@example.com>', 'encr')
 				identity = action('identities')[0]['fingerprint']
 				self.assertEqual(action('keyring')['defaultFingerprint'], identity)
 				self.assertEqual(action('localPublic', email='test@example.com')['fingerprint'], identity)
@@ -166,28 +173,11 @@ class HostTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgconf'), 'GnuPG CLI required')
 	def test_sign_message(self):
-		with tempfile.TemporaryDirectory() as home:
+		with keyring() as home:
 			old = os.environ.get('GNUPGHOME')
 			os.environ['GNUPGHOME'] = home
 			try:
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase',
-						'',
-						'--quick-generate-key',
-						'Signer <signer@example.com>',
-						'rsa2048',
-						'sign',
-						'1d',
-					],
-					check=True,
-					capture_output=True,
-					timeout=30,
-				)
+				generate_test_key('Signer <signer@example.com>', 'sign')
 				fingerprint = action('identities')[0]['fingerprint']
 				signed = action('sign', text='signed test message', identity=fingerprint)
 				self.assertIn('-----BEGIN PGP SIGNED MESSAGE-----', signed)
@@ -201,29 +191,11 @@ class HostTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgconf'), 'GnuPG CLI required')
 	def test_protected_signing_key_uses_passphrase_pipe(self):
-		with tempfile.TemporaryDirectory() as home:
+		with keyring() as home:
 			old = os.environ.get('GNUPGHOME')
 			os.environ['GNUPGHOME'] = home
 			try:
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase-fd',
-						'0',
-						'--quick-generate-key',
-						'Protected Signer <signer@example.com>',
-						'rsa2048',
-						'sign',
-						'1d',
-					],
-					input=b'test-passphrase\n',
-					check=True,
-					capture_output=True,
-					timeout=60,
-				)
+				generate_test_key('Protected Signer <signer@example.com>', 'sign', b'test-passphrase\n')
 				fingerprint = action('identities')[0]['fingerprint']
 				subprocess.run(
 					['gpgconf', '--homedir', home, '--kill', 'gpg-agent'],
@@ -277,49 +249,14 @@ class HostTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgconf'), 'GnuPG CLI required')
 	def test_sign_then_encrypt_for_external_recipient(self):
-		with tempfile.TemporaryDirectory() as signer_home, tempfile.TemporaryDirectory() as recipient_home:
+		with keyring() as signer_home, keyring() as recipient_home:
 			old = os.environ.get('GNUPGHOME')
 			try:
 				os.environ['GNUPGHOME'] = signer_home
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase-fd',
-						'0',
-						'--quick-generate-key',
-						'Sender <sender@example.com>',
-						'rsa2048',
-						'sign,encr',
-						'1d',
-					],
-					input=b'signing-passphrase\n',
-					check=True,
-					capture_output=True,
-					timeout=60,
-				)
+				generate_test_key('Sender <sender@example.com>', 'sign,encr', b'signing-passphrase\n')
 				identity = action('identities')[0]['fingerprint']
 				os.environ['GNUPGHOME'] = recipient_home
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase',
-						'',
-						'--quick-generate-key',
-						'Recipient <recipient@example.com>',
-						'rsa2048',
-						'encr',
-						'1d',
-					],
-					check=True,
-					capture_output=True,
-					timeout=60,
-				)
+				generate_test_key('Recipient <recipient@example.com>', 'encr')
 				recipient = action('identities')[0]['fingerprint']
 				armor = gpg(['--batch', '--armor', '--export', recipient]).decode()
 				os.environ['GNUPGHOME'] = signer_home
@@ -375,29 +312,11 @@ class HostTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgconf'), 'GnuPG CLI required')
 	def test_protected_key_decrypts_through_passphrase_pipe(self):
-		with tempfile.TemporaryDirectory() as home:
+		with keyring() as home:
 			old = os.environ.get('GNUPGHOME')
 			os.environ['GNUPGHOME'] = home
 			try:
-				subprocess.run(
-					[
-						'gpg',
-						'--batch',
-						'--pinentry-mode',
-						'loopback',
-						'--passphrase-fd',
-						'0',
-						'--quick-generate-key',
-						'Protected User <protected@example.com>',
-						'rsa2048',
-						'encr',
-						'1d',
-					],
-					input=b'test-passphrase\n',
-					check=True,
-					capture_output=True,
-					timeout=60,
-				)
+				generate_test_key('Protected User <protected@example.com>', 'encr', b'test-passphrase\n')
 				fingerprint = action('identities')[0]['fingerprint']
 				ciphertext = gpg(
 					['--batch', '--armor', '--trust-model', 'always', '--encrypt', '--recipient', fingerprint],

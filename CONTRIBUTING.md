@@ -11,7 +11,7 @@ Use tabs for indentation in source files. Keep provider selectors narrow, and us
 
 ## Releases
 
-Set `package.json` to the release version, then publish a GitHub Release tagged `vX.Y.Z` (or `X.Y.Z`). The release workflow checks that the tag, package version, and Chrome and Firefox manifest versions match. It attaches `chrome-mv3` and `firefox-mv3` ZIPs to the release. A non-prerelease also submits both builds to their extension stores. Prereleases only attach archives.
+Set `package.json` to the release version, then publish a GitHub Release tagged `vX.Y.Z` (or `X.Y.Z`). The release calls `native-release.yml` to test and package the native host and helper on macOS, Linux and Windows for x64 and ARM64. It attests the connector archives and their checksums, uploads the native assets and compares each public archive with the build output before packaging either extension. The release workflow checks that the tag, package version, and Chrome and Firefox manifest versions match. It attaches `chrome-mv3` and `firefox-mv3` ZIPs to the release. A non-prerelease also submits both builds to their extension stores. Prereleases only attach archives.
 
 Configure these repository variables and secrets before publishing a full release:
 
@@ -20,4 +20,6 @@ Configure these repository variables and secrets before publishing a full releas
 - Mozilla secrets: `AMO_API_KEY`, `AMO_API_SECRET`.
 - Optional Mozilla variable: `AMO_METADATA_JSON`, a JSON object passed to `web-ext sign`.
 
-The Firefox add-on ID is `extension@onion.email`. The workflow uploads the tagged source archive for Mozilla review.
+The Firefox add-on ID is `extension@onion.email`. The workflow uploads the tagged source archive for Mozilla review. Its `.env.production` includes the release tag (`WXT_NATIVE_RELEASE`) and the JSON object of six connector archive SHA-256 digests (`WXT_NATIVE_SHA256`). Use the same values to reproduce a store build. Published connector archives must stay byte-for-byte identical for that tag. Use a new patch version to change them.
+
+To test the copied scripts locally, build `native/rpgp` in release mode, install PyInstaller 6.22.3 in a Python 3.13 environment, then run `python scripts/package-native.py` and `python scripts/test-connector.py` from the project root. Use a disposable Windows account for the registration test.

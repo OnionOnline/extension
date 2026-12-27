@@ -262,7 +262,7 @@ async function nativeMessage(request: Record<string, unknown>): Promise<Response
 		nativeQueue = result.then(() => {}, () => {});
 		return await result;
 	} catch (error) {
-		throw new Error(`Native OpenPGP bridge is not connected. Install the native host using README.md, then restart the browser. ${error instanceof Error ? error.message : String(error)}`);
+		throw new Error(`Copy the script from Settings → Connection, run it and restart the browser. ${error instanceof Error ? error.message : String(error)}`);
 	}
 }
 

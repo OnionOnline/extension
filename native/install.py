@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -57,6 +58,11 @@ BROWSERS = {
 	'librewolf': ('LibreWolf', 'LibreWolf', '.librewolf', 'Mozilla', 'LibreWolf/librewolf.exe'),
 	'waterfox': ('Waterfox', 'Waterfox', '.waterfox', 'Mozilla', 'Waterfox/waterfox.exe'),
 }
+# Chrome for Testing has its own per-user manifest directory on macOS and Linux.
+if platform.system() in ('Darwin', 'Linux'):
+	BROWSERS['chrome-for-testing'] = (
+		'Google Chrome for Testing', 'Google/ChromeForTesting', 'google-chrome-for-testing', '', '',
+	)
 CHROMIUM = {b for b, v in BROWSERS.items() if v[3] != 'Mozilla'}
 
 
@@ -93,7 +99,7 @@ def detected(system):
 				for d in ('/usr/bin', '/usr/local/bin', '/snap/bin', home / '.local/bin')
 			)
 		else:
-			found = any(
+			found = bool(win) and any(
 				(Path(os.environ[k]) / win).is_file()
 				for k in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA')
 				if os.environ.get(k)
@@ -151,14 +157,39 @@ class Installation:
 
 	def __init__(self):
 		self.rollback = []
+		self.staging = []
 
 	def __enter__(self):
 		return self
 
 	def __exit__(self, kind, *_):
-		if kind:
-			for undo in reversed(self.rollback):
-				undo()
+		try:
+			if kind:
+				for undo in reversed(self.rollback):
+					undo()
+		finally:
+			for stage in self.staging:
+				stage.cleanup()
+
+	def runtime(self, directory, source=None):
+		"""Swap the whole macOS runtime so stale libraries cannot survive an upgrade."""
+		dest = directory / 'host-runtime'
+		if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+			raise ValueError('Unsafe runtime directory.')
+		if source is None and not dest.exists():
+			return
+		stage = tempfile.TemporaryDirectory(dir=directory)
+		self.staging.append(stage)
+		old = Path(stage.name) / 'old'
+		new = Path(stage.name) / 'new'
+		if source is not None:
+			shutil.copytree(source, new, symlinks=True)
+		if dest.exists():
+			dest.rename(old)
+			self.rollback.append(lambda: old.rename(dest))
+		if source is not None:
+			new.rename(dest)
+			self.rollback.append(lambda: dest.rename(new))
 
 	def write(self, path, data=None, mode=0o600):
 		if path.is_symlink():
@@ -281,8 +312,11 @@ def uninstall(tx, directory, system, browsers):
 				tx.register(browser, None)
 			tx.write(path)
 	if not any(Path(read(manifest(b, system)).get('path', '')).parent == directory for b in BROWSERS):
+		if system == 'Darwin':
+			tx.runtime(directory)
 		for path in [
 			directory / 'host.py',
+			directory / 'host',
 			directory / 'auth.json',
 			directory / 'THIRD_PARTY_NOTICES.txt',
 			directory / 'onion-rpgp',

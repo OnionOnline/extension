@@ -45,14 +45,11 @@ test('automatic setup works for Gecko and exact Chromium IDs only', () => {
 	assert.throws(() => nativeSetupCommand('macos', 'auto', 'z'.repeat(32)));
 });
 
-test('release commands authenticate the exact tag before executing the bootstrap', () => {
-	for (const system of ['windows', 'macos', 'linux']) {
-		const cmd = nativeSetupCommand(system, 'auto', '', 'v1.2.3');
-		assert.doesNotMatch(cmd, /heads\/main/);
-		assert.match(cmd, /--source-ref refs\/tags\/v1\.2\.3/);
-		assert.match(cmd, /--signer-workflow OnionOnline\/extension\/.github\/workflows\/native-release.yml/);
-		assert.ok(cmd.indexOf('gh attestation verify') < cmd.indexOf(' -I '));
-	}
-	assert.throws(() => nativeSetupCommand('linux', 'auto', '', 'v1.2.3; extra'));
-	assert.throws(() => nativeSetupCommand('linux', 'auto; extra', 'a'.repeat(32)));
+test('release commands reject untrusted targets and incomplete verification metadata', () => {
+	assert.throws(() => nativeSetupCommand('linux', 'auto', '', 'v1.2.3; extra'), /release tag/);
+	assert.throws(() => nativeSetupCommand('linux', 'auto; extra', 'a'.repeat(32)), /browser/);
+	assert.throws(() => nativeSetupCommand('invalid', 'auto'), /system/);
+	assert.throws(() => nativeSetupCommand('windows', 'chrome', 'bad; command'), /extension ID/);
+	assert.throws(() => nativeSetupCommand('macos', 'auto', '', '0.1.4'), /checksum/);
+	assert.throws(() => nativeSetupCommand('linux', 'auto', '', 'v1.2.3', '{"darwin-x64":";command"}'), /checksum/);
 });

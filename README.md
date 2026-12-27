@@ -50,7 +50,7 @@ Roundcube is detected from its core mail page markers, not a fixed hostname. Dir
 
 ## Requirements
 
-- Node.js for building the extension, plus Python 3.10+ and a supported local OpenPGP application.
+- A supported local OpenPGP application. Building from source also requires Node.js and Python 3.10+.
 - An existing secret key in an enabled application to sign, decrypt or keep a readable copy of sent messages.
 - A browser supporting WebExtensions. Builds target Chromium MV3 and Firefox through WXT.
 
@@ -67,13 +67,11 @@ Load `.output/chrome-mv3` as an unpacked extension in a Chromium browser, or `.o
 
 ## Connect a local client
 
-Open **Settings → Connection** and copy the setup command. Tagged builds verify the release bootstrap and native package using GitHub CLI attestations. From a reviewed development checkout, install for all detected browsers with
+In version 0.1.5 or later, open **Settings → Connection**. Check **System**, choose **All detected browsers** or one browser, then click **Copy script**. Paste the entire block into Terminal on macOS or Linux, or Windows PowerShell. Use your regular account.
 
-```bash
-python3 scripts/setup-native.py
-```
+The script downloads only the native connector archive, verifies its SHA-256 checksum, extracts it with `tar`, and asks the host to register itself. There is no separate setup program. You do not need GitHub CLI, a GitHub account, Python, or a package manager. Restart the browser and check that Settings shows **Connected**.
 
-On Windows use `py -3 scripts/setup-native.py`. Source builds require PyInstaller on Windows. Use `--extension-id` with the exact ID for an unpacked Chromium build. Restart the browser and open Settings to pair. Other installations of the extension on the same computer keep independent preferences.
+The 0.1.4 release is missing the connector files. Update the extension if you see `no assets match the file pattern`. In a local development build the copied script reads the archive and checksum from `dist/` in the project folder.
 
 See the [native connector guide](docs/native-host.md) for verified downloads, browser coverage, GnuPG and GpgFrontend keyrings, Sequoia, RNP, the standalone rPGP helper, manual configuration, diagnostics and removal.
 

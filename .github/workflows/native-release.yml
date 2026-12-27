@@ -3,8 +3,11 @@ on:
   pull_request:
   push:
     branches: [main]
-  release:
-    types: [published]
+  workflow_call:
+    outputs:
+      checksums:
+        description: SHA-256 digests of the six published connector archives
+        value: ${{ jobs.sign.outputs.checksums }}
 
 permissions:
   contents: read
@@ -14,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -27,23 +30,46 @@ jobs:
           cargo fmt --check -- --config hard_tabs=true
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked --release
+      - name: Use native Windows GnuPG for disposable keyrings
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'gnupg.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'GnuPG'
+          Invoke-WebRequest 'https://www.gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.24_20260923.exe' -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne 'ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8') {
+            throw 'GnuPG installer checksum mismatch'
+          }
+          $process = Start-Process $file -ArgumentList "/S /D=$target" -Wait -PassThru
+          if ($process.ExitCode) { throw "GnuPG installer failed ($($process.ExitCode))" }
+          $bin = Join-Path $target 'bin'
+          & "$bin/gpg.exe" --version
+          & "$bin/gpgconf.exe" --version
+          $bin >> $env:GITHUB_PATH
       - name: Test discovery, framing, policy and available engines
         run: python -m unittest discover -s native -p "test_*.py" -v
-      - name: Build Windows launcher
-        if: runner.os == 'Windows'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm run test:native-setup
+      - name: Package the connector and run the actual Settings scripts
         run: |
-          python -m pip install pyinstaller
-          python -m PyInstaller --onefile --distpath native --name host native/host.py
-      - run: python scripts/package-native.py
+          python -m pip install pyinstaller==6.22.3
+          python scripts/package-native.py
+          python scripts/test-connector.py
       - uses: actions/upload-artifact@v7
         with:
           name: connector-${{ matrix.runner }}
-          path: dist/onion-native-*
+          path: |
+            dist/onion-native-*.tar.gz
+            dist/onion-native-*.sha256
           if-no-files-found: error
 
   sign:
     if: github.event_name == 'release' && github.repository == 'OnionOnline/extension'
     needs: native
+    outputs:
+      checksums: ${{ steps.verify.outputs.checksums }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,17 +83,34 @@ jobs:
           pattern: connector-*
           merge-multiple: true
           path: dist
-      - name: Require all six builds
+      - name: Require all six verified connector archives
+        working-directory: dist
         run: |
           for target in {windows,linux,darwin}-{x64,arm64}; do
-            test -f "dist/onion-native-$target.sha256" || exit 1
+            test -s "onion-native-$target.tar.gz"
+            sha256sum --check "onion-native-$target.sha256"
           done
       - uses: actions/attest@v4
         with:
           subject-path: |
+            dist/*.tar.gz
             dist/*.sha256
-            scripts/install-release.py
-      - name: Attach signed manifests, bootstrap and native packages
+      - name: Attach connector archives and signed checksums
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/* scripts/install-release.py
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256
+      - name: Verify the public downloads and pin their digests in the extension
+        id: verify
+        run: |
+          for archive in dist/onion-native-*.tar.gz; do
+            url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/${archive##*/}"
+            curl -fsSL --retry 3 --retry-all-errors --proto '=https' "$url" -o "$RUNNER_TEMP/archive"
+            cmp "$archive" "$RUNNER_TEMP/archive"
+          done
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib, json
+          from pathlib import Path
+          hashes = {p.name.removeprefix('onion-native-').removesuffix('.tar.gz'): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in Path('dist').glob('onion-native-*.tar.gz')}
+          print('checksums=' + json.dumps(hashes, separators=(',', ':'), sort_keys=True))
+          PY

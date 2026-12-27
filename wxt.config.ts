@@ -1,4 +1,8 @@
 import { defineConfig } from 'wxt';
+import { connectorHashes } from './lib/native-setup';
+
+// Fail the release build before publishing a command for an absent platform.
+if (process.env.WXT_NATIVE_RELEASE) connectorHashes(process.env.WXT_NATIVE_SHA256 || '');
 
 export default defineConfig({
 	webExt: {

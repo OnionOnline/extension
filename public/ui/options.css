@@ -11,14 +11,15 @@ h2{font-size:17px;line-height:1.2;margin:0}
 .utility-panel{margin:0;border:1px solid #e3e3e6;border-radius:10px;background:#fff;box-shadow:0 1px 2px #00000006;overflow:hidden}
 #connection{margin-bottom:16px}
 .utility-panels #connection{margin-bottom:0}
-.utility-panel summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;padding:12px 16px;list-style:none;cursor:pointer;font-size:15px;font-weight:700}
-.utility-panel summary::-webkit-details-marker{display:none}
-.utility-panel summary::marker{content:''}
-.utility-panel summary:focus-visible{outline:2px solid #e52d2f;outline-offset:-3px}
+summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer}
+.utility-panel summary{min-height:50px;padding:12px 16px;font-size:15px;font-weight:700}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:''}
+summary:focus-visible{outline:2px solid #e52d2f;outline-offset:-3px}
 .utility-panel summary small{margin-left:auto;color:#62626a;font-size:12px;font-weight:500}
 .utility-panel.unavailable summary small{color:#a11e25}
-.utility-panel .chevron{width:18px;height:18px;flex:none;transition:transform .15s ease}
-.utility-panel[open] .chevron{transform:rotate(180deg)}
+summary>.chevron{width:18px;height:18px;flex:none;transition:transform .15s ease}
+details[open]>summary>.chevron{transform:rotate(180deg)}
 .utility-content{padding:0 16px 16px;border-top:1px solid #ededf0}
 .utility-content>p{margin:12px 0 0;color:#62626a}
 .connection-state{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
@@ -28,19 +29,20 @@ h2{font-size:17px;line-height:1.2;margin:0}
 .utility-panel.unavailable .utility-content{border-top-color:#f0cdd0}
 .setup{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:12px}
 .setup a{color:#9c2025;font-weight:600}
-.setup label{margin:0}
+.setup-targets{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.setup label{display:flex;align-items:center;gap:8px;margin:0}
 .setup select{min-height:34px;padding:5px 8px}
 .setup p{margin:0}
 .command-row{display:flex;align-items:flex-start;gap:10px;width:100%;flex-wrap:wrap}
-.command-row textarea{flex:1 1 280px;min-width:0;min-height:110px;padding:8px;color:#555;background:#fff;font:11px/1.35 ui-monospace,monospace}
+.command-row textarea{flex:1 1 280px;tab-size:2;min-width:0;min-height:110px;padding:8px;color:#555;background:#fff;font:11px/1.35 ui-monospace,monospace}
 .command-row button{min-height:34px;padding:5px 9px;flex:none}
 section{background:#fff;border:1px solid #e3e3e6;border-radius:10px;padding:20px;margin:0 0 16px;box-shadow:0 1px 2px #00000006}
 .section-heading{display:flex;align-items:center;gap:9px;margin-bottom:7px}
 .section-heading .icon{width:19px;height:19px}
 section>p{margin-bottom:16px}
 label{display:block;font-weight:600;margin:14px 0 6px}
-.option-check{display:flex;align-items:flex-start;gap:11px;margin:16px 0 0;cursor:pointer}
-.option-check input{width:17px;height:17px;min-height:0;margin:2px 0 0;flex:none;accent-color:#e52d2f}
+.option-check{display:flex;align-items:center;gap:11px;margin:16px 0 0;cursor:pointer}
+.option-check input{width:17px;height:17px;min-height:0;padding:0;margin:0;flex:none;accent-color:#e52d2f}
 .option-check span{display:grid;gap:3px}
 .option-check small{font-size:12px;font-weight:400;color:#62626a}
 input,select{font:inherit;color:inherit;background:#fff;border:1px solid #c8c8cd;border-radius:6px;padding:9px 11px;min-height:40px;min-width:0}
@@ -102,7 +104,7 @@ button.primary:hover{background:#c92227}
 .provider-card small{margin-left:auto;color:#62626a;font-weight:500}
 .provider-card p,.provider-card details{font-size:13px;white-space:pre-line;margin:5px 0 0 28px;color:#565660}
 .provider-policy{margin-top:16px}
-.provider-policy summary,.provider-card summary{cursor:pointer;font-weight:600;min-height:24px}
+.provider-policy summary,.provider-card summary{font-weight:600;min-height:32px}
 .policy-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
 .policy-fields select{display:block;width:100%;margin-top:5px}
 #diagnostic-text{overflow:auto;max-height:300px;background:#f6f6f7;border-radius:6px;padding:10px}

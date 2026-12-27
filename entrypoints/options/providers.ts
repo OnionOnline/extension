@@ -105,6 +105,11 @@ export async function scanProviders(refresh = false) {
 			const paths = document.createElement('details');
 			const summary = document.createElement('summary');
 			summary.textContent = (shared ? 'Shared database · ' : 'Key database · ') + folder;
+			const chevron = document.createElement('img');
+			chevron.className = 'chevron';
+			chevron.src = '/lucide/chevron-down.svg';
+			chevron.alt = '';
+			summary.append(chevron);
 			paths.append(summary, [p.location, p.executable, p.database, p.error, p.algorithms.join(', '), p.operations.join(', ')].filter(Boolean).join('\n'));
 			card.append(label, detail, paths);
 			list.append(card);

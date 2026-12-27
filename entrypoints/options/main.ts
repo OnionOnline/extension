@@ -15,6 +15,7 @@ const connectionSummary = document.querySelector<HTMLElement>('#connection-summa
 const utilityPanels = document.querySelector<HTMLElement>('#utility-panels')!;
 const extensionId = document.querySelector<HTMLElement>('#extension-id')!;
 const extensionVersion = document.querySelector<HTMLElement>('#extension-version')!;
+const installSystem = document.querySelector<HTMLSelectElement>('#install-system')!;
 const installBrowser = document.querySelector<HTMLSelectElement>('#install-browser')!;
 const setupCommand = document.querySelector<HTMLTextAreaElement>('#setup-command')!;
 const identitySelect = document.querySelector<HTMLSelectElement>('#identity')!;
@@ -41,25 +42,25 @@ function currentSystem(): NativeSystem {
 }
 
 function renderSetupCommand(): void {
-	const system = currentSystem();
+	const system = installSystem.value as NativeSystem;
 	const releaseTag = import.meta.env.WXT_NATIVE_RELEASE || '';
 	document.querySelector('#install-method')!.textContent = releaseTag
-		? 'Use Python 3 and the GitHub CLI to verify and install release ' + releaseTag + '.'
-		: 'The development command downloads the current source from GitHub. Review it before running.';
+		? 'The script downloads the ' + releaseTag + ' connector, checks its SHA-256 checksum and registers it for your account.'
+		: 'Run this development script from the project folder with the connector archive and checksum in dist.';
 	const selectedBrowser = installBrowser.value as NativeBrowser;
 	const otherBrowser = selectedBrowser !== 'auto' && currentBrowser === 'firefox' && selectedBrowser !== 'firefox';
 	document.querySelector<HTMLElement>('#install-browser-note')!.hidden = !otherBrowser;
 	try {
-		if (otherBrowser) throw new Error('Open Settings in the selected browser.');
-		setupCommand.value = nativeSetupCommand(system, selectedBrowser, browser.runtime.id, releaseTag);
+		if (otherBrowser) throw new Error('Open Onion Email Settings in the selected browser to copy its setup script.');
+		setupCommand.value = nativeSetupCommand(system, selectedBrowser, browser.runtime.id, releaseTag, import.meta.env.WXT_NATIVE_SHA256);
 		document.querySelector<HTMLButtonElement>('#copy-setup-command')!.disabled = false;
-	} catch {
-		setupCommand.value = 'Open Onion Email Settings in the selected browser to copy its installation command.';
+	} catch (error) {
+		setupCommand.value = error instanceof Error ? error.message : 'Connector unavailable. Update Onion Email and try again.';
 		document.querySelector<HTMLButtonElement>('#copy-setup-command')!.disabled = true;
 	}
 	document.querySelector<HTMLElement>('#command-instruction')!.textContent = system === 'windows'
-		? 'Paste into PowerShell:'
-		: 'Paste into Terminal:';
+		? 'Paste the whole script into Windows PowerShell.'
+		: 'Paste the whole script into Terminal.';
 }
 
 async function copySetting(value: string, button: HTMLButtonElement, label: string): Promise<void> {
@@ -279,6 +280,7 @@ async function init(): Promise<void> {
 	try {
 		extensionId.textContent = browser.runtime.id;
 		extensionVersion.textContent = browser.runtime.getManifest().version;
+		installSystem.value = currentSystem();
 		installBrowser.value = 'auto';
 		renderSetupCommand();
 		preferences = await send<Preferences>({ type: 'preferences' });
@@ -297,14 +299,13 @@ async function init(): Promise<void> {
 	}
 }
 
-installBrowser.addEventListener('change', () => {
-	renderSetupCommand();
-});
+installSystem.addEventListener('change', renderSetupCommand);
+installBrowser.addEventListener('change', renderSetupCommand);
 document.querySelector<HTMLButtonElement>('#copy-extension-id')!.addEventListener('click', (event) => {
 	void copySetting(browser.runtime.id, event.currentTarget as HTMLButtonElement, 'Copy ID');
 });
 document.querySelector<HTMLButtonElement>('#copy-setup-command')!.addEventListener('click', (event) => {
-	void copySetting(setupCommand.value, event.currentTarget as HTMLButtonElement, 'Copy command');
+	void copySetting(setupCommand.value, event.currentTarget as HTMLButtonElement, 'Copy script');
 });
 
 document.querySelector('#check-rotations')!.addEventListener('click', async () => {

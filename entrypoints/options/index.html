@@ -19,10 +19,13 @@
 				<p id="connection-state" class="connection-state" role="status"><img class="icon" src="/lucide/refresh-cw.svg" alt="" /><span>Checking OpenPGP client…</span></p>
 				<div id="setup" class="setup">
 					<p class="detail">You can use the extension in multiple desktop browsers. Each browser keeps its own settings and can use the same local keys. <span id="install-method"></span></p>
-					<label for="install-browser">Install for</label><select id="install-browser"><option value="auto">All detected browsers</option><option value="chrome">Chrome</option><option value="chromium">Chromium</option><option value="edge">Edge</option><option value="brave">Brave</option><option value="vivaldi">Vivaldi</option><option value="opera">Opera</option><option value="firefox">Firefox</option></select>
-					<p id="install-browser-note" class="detail" hidden>Open Onion Email Settings in the selected browser to copy its installation command.</p>
-					<p id="command-instruction">Paste into Terminal:</p>
-					<div class="command-row"><textarea id="setup-command" aria-label="Native host installation command" rows="6" readonly spellcheck="false"></textarea><button id="copy-setup-command" type="button">Copy command<img class="icon" src="/lucide/copy.svg" alt="" /></button></div>
+					<div class="setup-targets">
+						<label>System<select id="install-system"><option value="macos">macOS</option><option value="linux">Linux</option><option value="windows">Windows</option></select></label>
+						<label>Install for<select id="install-browser"><option value="auto">All detected browsers</option><option value="chrome">Chrome</option><option value="chromium">Chromium</option><option value="edge">Edge</option><option value="brave">Brave</option><option value="vivaldi">Vivaldi</option><option value="opera">Opera</option><option value="firefox">Firefox</option></select></label>
+					</div>
+					<p id="install-browser-note" class="detail" hidden>Open Onion Email Settings in the selected browser to copy its setup script.</p>
+					<p id="command-instruction">Paste the whole script into Terminal.</p>
+					<div class="command-row"><textarea id="setup-command" aria-label="Native host setup script" rows="10" readonly spellcheck="false"></textarea><button id="copy-setup-command" type="button">Copy script<img class="icon" src="/lucide/copy.svg" alt="" /></button></div>
 				</div>
 			</div>
 		</details>
@@ -34,10 +37,10 @@
 				<select id="provider"><option value="auto">Automatic</option></select>
 				<button type="button" id="scan">Refresh applications</button>
 			</div>
-			<label class="option-check"><input id="only-provider" type="checkbox" disabled>Use only this application</label>
+			<label class="option-check"><input id="only-provider" type="checkbox" disabled><span>Use only this application</span></label>
 			<div id="provider-list" aria-live="polite"></div>
 			<details class="provider-policy">
-				<summary>Outgoing security rules</summary>
+				<summary><span>Outgoing security rules</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
 				<p>Legacy mail can still be decrypted with enabled applications. These rules apply when signing and encrypting new messages.</p>
 				<div class="policy-fields">
 					<label>Key format<select id="format"><option value="auto">Automatic</option><option value="v4">Legacy v4 only</option><option value="v5">LibrePGP v5 only</option><option value="v6">OpenPGP v6 only</option></select></label>
@@ -47,7 +50,7 @@
 				<label class="option-check"><input id="hardware" type="checkbox">Require a hardware-backed local key</label>
 			</details>
 			<details class="provider-policy" id="diagnostics">
-				<summary>Connection diagnostics</summary>
+				<summary><span>Connection diagnostics</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
 				<pre id="diagnostic-text"></pre>
 				<button id="copy-diagnostics" type="button" disabled>Copy sanitized report</button>
 			</details>

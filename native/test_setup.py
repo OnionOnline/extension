@@ -7,7 +7,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+import install
+import registration
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'setup-native.py'
 spec = importlib.util.spec_from_file_location('setup_native', SCRIPT)
@@ -25,8 +26,8 @@ class SetupTests(unittest.TestCase):
 			stable = root / 'installed'
 			stable.mkdir()
 			(stable / 'pgp_backend.py').write_text('OLD = True\n')
-			with patch.object(setup_native, 'installed_host_directory', return_value=stable):
-				host = setup_native.install_host_files(root / 'clone', 'Linux')
+			with install.Installation() as tx:
+				host = registration.install_host_files(source, 'Linux', stable, tx, setup_native.package)
 			self.assertEqual(host, stable / 'host.py')
 			self.assertTrue(os.access(host, os.X_OK))
 			self.assertFalse((stable / 'pgp_backend.py').exists())
@@ -34,6 +35,29 @@ class SetupTests(unittest.TestCase):
 				file.unlink()
 			source.rmdir()
 			self.assertTrue(host.is_file())
+
+	def test_runtime_replacement_is_transactional(self):
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			runtime = root / 'host-runtime'
+			runtime.mkdir()
+			(runtime / 'old').write_text('working')
+			source = root / 'incoming'
+			source.mkdir()
+			(source / 'new').write_text('updated')
+			with self.assertRaises(RuntimeError):
+				with install.Installation() as tx:
+					tx.runtime(root, source)
+					self.assertFalse((runtime / 'old').exists())
+					raise RuntimeError('failed smoke test')
+			self.assertEqual((runtime / 'old').read_text(), 'working')
+			with install.Installation() as tx:
+				tx.runtime(root, source)
+			self.assertEqual((runtime / 'new').read_text(), 'updated')
+			self.assertFalse((runtime / 'old').exists())
+			with install.Installation() as tx:
+				tx.runtime(root)
+			self.assertFalse(runtime.exists())
 
 	def test_manifest_can_point_to_installed_host(self):
 		if platform.system() == 'Windows':

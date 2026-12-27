@@ -3,11 +3,19 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
 
 from pgp_packets import MAX_FRAME, Error, annotate, fingerprint, public_blocks, require
+
+
+# A frozen host must not force its private DLL directory on external applications.
+if os.name == 'nt' and getattr(sys, 'frozen', False):
+	import ctypes
+
+	ctypes.windll.kernel32.SetDllDirectoryW(None)
 
 
 class PassphraseRequired(Error):

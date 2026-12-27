@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Install an authenticated platform release from a trusted checkout or attested bootstrap."""
+"""Optional attestation verification from a trusted checkout."""
 
 import hashlib
 import platform
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
-import zipfile
 from pathlib import Path
 
 REPO = 'OnionOnline/extension'
 WORKFLOW = REPO + '/.github/workflows/native-release.yml'
-MODULES = ('host', 'connector', 'discovery', 'engines', 'other_engines', 'pgp_packets', 'install')
 
 
 def target():
@@ -24,32 +23,38 @@ def target():
 	return system + '-' + arch
 
 
-def files(system):
-	result = [
-		'scripts/setup-native.py',
-		'native/THIRD_PARTY_NOTICES.txt',
-		*['native/' + stem + '.py' for stem in MODULES],
-	]
-	return result + (
-		['native/host.exe', 'native/onion-rpgp.exe'] if system == 'windows' else ['native/onion-rpgp']
-	)
-
-
 def unpack(archive, manifest, stage):
 	digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 	if manifest.read_text(encoding='ascii').strip() != digest + '  ' + archive.name:
 		raise ValueError('Native archive checksum mismatch.')
-	expected = files(platform.system().lower())
-	with zipfile.ZipFile(archive) as source:
-		if (
-			sorted(source.namelist()) != sorted(expected)
-			or sum(i.file_size for i in source.infolist()) > 128 * 1024 * 1024
-		):
-			raise ValueError('Unexpected native archive contents.')
-		for name in expected:
-			dest = stage / name
-			dest.parent.mkdir(parents=True, exist_ok=True)
-			dest.write_bytes(source.read(name))
+	system = platform.system()
+	suffix = '.exe' if system == 'Windows' else ''
+	expected = {'host' + suffix, 'onion-rpgp' + suffix, 'THIRD_PARTY_NOTICES.txt'}
+	seen = set()
+	total = 0
+	with tarfile.open(archive, 'r:gz') as source:
+		for member in source:
+			name = member.name
+			parts = name.split('/')
+			runtime = system == 'Darwin' and parts[0] == 'host-runtime'
+			total += member.size
+			if (
+				not (name in expected or runtime)
+				or not (member.isfile() or (runtime and member.isdir()))
+				or any(part in ('', '.', '..') for part in parts)
+				or '\\' in name or ':' in name or name in seen or total > 192 * 1024 * 1024
+			):
+				raise ValueError('Unexpected native archive contents.')
+			seen.add(name)
+			if member.isfile():
+				dest = stage / name
+				dest.parent.mkdir(parents=True, exist_ok=True)
+				with source.extractfile(member) as stream:
+					dest.write_bytes(stream.read())
+				dest.chmod(0o700 if member.mode & 0o111 else 0o600)
+	if not expected.issubset(seen) or (system == 'Darwin' and not (stage / 'host-runtime').is_dir()):
+		raise ValueError('Incomplete native archive contents.')
+	return stage / ('host' + suffix)
 
 
 def main(tag, *args):
@@ -57,8 +62,9 @@ def main(tag, *args):
 		raise SystemExit('Specify an exact version tag, e.g. v1.2.3.')
 	with tempfile.TemporaryDirectory(prefix='onion-verified-') as tmp:
 		stage = Path(tmp)
-		archive = stage / ('onion-native-' + target() + '.zip')
-		manifest = archive.with_suffix('.sha256')
+		name = 'onion-native-' + target()
+		archive = stage / (name + '.tar.gz')
+		manifest = stage / (name + '.sha256')
 		subprocess.run(
 			[
 				'gh',
@@ -92,8 +98,8 @@ def main(tag, *args):
 			],
 			check=True,
 		)
-		unpack(archive, manifest, stage)
-		subprocess.run([sys.executable, '-I', stage / 'scripts/setup-native.py', *args], check=True)
+		host = unpack(archive, manifest, stage)
+		subprocess.run([host, '--register', *args], check=True)
 
 
 if __name__ == '__main__':

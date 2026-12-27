@@ -1,14 +1,13 @@
 import importlib.util
 import json
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'setup-native.py'
 spec = importlib.util.spec_from_file_location('setup_native', SCRIPT)

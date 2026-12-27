@@ -1,8 +1,9 @@
 import { browser } from 'wxt/browser';
+import { initProviders, readProviders, scanProviders } from './providers';
 import { send } from '../../lib/client';
 import { nativeSetupCommand } from '../../lib/native-setup';
 import { KEY_SOURCE_LABELS, KEY_SOURCES } from '../../lib/key-sources';
-import { serverUrl } from '../../lib/preferences';
+import { defaultsFirst, serverLabel, serverUrl } from '../../lib/key-servers';
 import type { NativeBrowser, NativeSystem } from '../../lib/native-setup';
 import type { KeySource, Keyring, Preferences } from '../../lib/types';
 import type { RotationAlert } from '../../lib/rotations';
@@ -41,12 +42,16 @@ function currentSystem(): NativeSystem {
 
 function renderSetupCommand(): void {
 	const system = currentSystem();
+	const releaseTag = import.meta.env.WXT_NATIVE_RELEASE || '';
+	document.querySelector('#install-method')!.textContent = releaseTag
+		? 'Use Python 3 and the GitHub CLI to verify and install release ' + releaseTag + '.'
+		: 'The development command downloads the current source from GitHub. Review it before running.';
 	const selectedBrowser = installBrowser.value as NativeBrowser;
-	const otherBrowser = selectedBrowser !== currentBrowser && selectedBrowser !== 'firefox';
+	const otherBrowser = selectedBrowser !== 'auto' && currentBrowser === 'firefox' && selectedBrowser !== 'firefox';
 	document.querySelector<HTMLElement>('#install-browser-note')!.hidden = !otherBrowser;
 	try {
 		if (otherBrowser) throw new Error('Open Settings in the selected browser.');
-		setupCommand.value = nativeSetupCommand(system, selectedBrowser, browser.runtime.id);
+		setupCommand.value = nativeSetupCommand(system, selectedBrowser, browser.runtime.id, releaseTag);
 		document.querySelector<HTMLButtonElement>('#copy-setup-command')!.disabled = false;
 	} catch {
 		setupCommand.value = 'Open Onion Email Settings in the selected browser to copy its installation command.';
@@ -85,7 +90,7 @@ function button(label: string, iconName: string, action: () => void, title = lab
 
 function primaryLabel(): string {
 	const key = keyring?.identities.find((item) => item.fingerprint === keyring?.defaultFingerprint);
-	return key ? `Primary GnuPG key — ${key.label || key.emails[0] || key.fingerprint}` : 'Primary local key';
+	return key ? `Primary local key — ${key.label || key.emails[0] || key.fingerprint}` : 'Primary local key';
 }
 
 function identityOptions(select: HTMLSelectElement, current: string): void {
@@ -97,16 +102,23 @@ function identityOptions(select: HTMLSelectElement, current: string): void {
 	for (const key of keyring?.identities ?? []) {
 		const option = document.createElement('option');
 		option.value = key.fingerprint;
-		option.textContent = `${key.label || key.emails[0] || 'Unnamed key'} · ${key.fingerprint.slice(-16)}`;
+		option.textContent = `${key.version ? `v${key.version} · ` : ''}${key.label || key.emails[0] || 'Unnamed key'} · ${key.fingerprint.slice(-16)}`;
 		select.append(option);
 	}
 	select.disabled = !keyring?.identities.length;
-	select.value = keyring?.identities.some((item) => item.fingerprint === current) ? current : '';
+	if (current && !keyring?.identities.some(item => item.fingerprint === current)) {
+		select.add(new Option('Saved key unavailable · ' + current.slice(-16), current));
+	}
+	select.value = current;
 }
 
 function updateIdentityDetail(): void {
 	const fingerprint = identitySelect.value || keyring?.defaultFingerprint || '';
-	identityDetail.textContent = fingerprint ? `Fingerprint: ${fingerprint}` : 'No local secret keys found.';
+	identityDetail.textContent = fingerprint
+		? keyring?.identities.some(item => item.fingerprint === fingerprint)
+			? 'Fingerprint ' + fingerprint
+			: 'Your saved identity is unavailable. Select a key from the enabled applications and save again.'
+		: keyring?.identities.length ? 'Choose a key compatible with your outgoing rules.' : 'No local secret keys found.';
 }
 
 function renderServers(): void {
@@ -116,7 +128,7 @@ function renderServers(): void {
 		row.className = 'item';
 		const name = document.createElement('div');
 		name.className = 'item-main';
-		name.textContent = server;
+		name.textContent = serverLabel(server);
 		const actions = document.createElement('div');
 		actions.className = 'item-actions';
 		const up = button('', 'arrow-up', () => move(index, -1), `Move ${server} up`);
@@ -207,7 +219,7 @@ async function refreshRotations(): Promise<void> {
 		const next = document.createElement('code');
 		next.textContent = `Published: ${alert.candidate.fingerprint}`;
 		const source = document.createElement('small');
-		source.textContent = `Found on ${alert.candidate.server} · ${new Date(alert.detectedAt).toLocaleString()}`;
+		source.textContent = `Found on ${serverLabel(alert.candidate.server)} · ${new Date(alert.detectedAt).toLocaleString()}`;
 		main.append(heading, old, next, source);
 		const actions = document.createElement('div');
 		actions.className = 'item-actions';
@@ -221,15 +233,17 @@ async function refreshRotations(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+	preferences.providers = readProviders();
 	if (!identitySelect.disabled) preferences.defaultIdentity = identitySelect.value;
 	preferences.autoDecrypt = document.querySelector<HTMLInputElement>('#auto-decrypt')!.checked;
 	preferences.showEncryptOnlyForOnion = document.querySelector<HTMLInputElement>('#encrypt-only-onion')!.checked;
 	preferences.attachPublicKey = document.querySelector<HTMLInputElement>('#attach-public-key')!.checked;
 	await send({ type: 'savePreferences', preferences });
+	await refresh();
 	status.textContent = 'Settings saved.';
 }
 
-function showConnectionFailure(error: unknown, message = 'GnuPG unavailable. Check the local client and native host registration for this browser.'): void {
+function showConnectionFailure(error: unknown, message = 'OpenPGP unavailable. Check the local client and native host registration for this browser.'): void {
 	keyring = null;
 	identityOptions(identitySelect, '');
 	connection.classList.add('unavailable');
@@ -265,9 +279,11 @@ async function init(): Promise<void> {
 	try {
 		extensionId.textContent = browser.runtime.id;
 		extensionVersion.textContent = browser.runtime.getManifest().version;
-		installBrowser.value = currentBrowser;
+		installBrowser.value = 'auto';
 		renderSetupCommand();
 		preferences = await send<Preferences>({ type: 'preferences' });
+		initProviders(preferences.providers, report);
+		await scanProviders(true).catch(report);
 		document.querySelector<HTMLInputElement>('#auto-decrypt')!.checked = preferences.autoDecrypt;
 		document.querySelector<HTMLInputElement>('#encrypt-only-onion')!.checked = preferences.showEncryptOnlyForOnion;
 		document.querySelector<HTMLInputElement>('#attach-public-key')!.checked = preferences.attachPublicKey;
@@ -300,7 +316,17 @@ document.querySelector('#check-rotations')!.addEventListener('click', async () =
 	} catch (error) { rotationStatus.textContent = error instanceof Error ? error.message : String(error); }
 });
 identitySelect.addEventListener('change', updateIdentityDetail);
-document.querySelector('#refresh')!.addEventListener('click', () => { refresh().catch(report); });
+async function rescan() {
+	await scanProviders(true);
+	await refresh();
+}
+document.querySelector('#scan')!.addEventListener('click', () => { rescan().catch(report); });
+document.querySelector('#refresh')!.addEventListener('click', () => { rescan().catch(report); });
+document.querySelector('#default-servers')!.addEventListener('click', () => {
+	preferences.keyServers = defaultsFirst(preferences.keyServers);
+	renderServers();
+	status.textContent = 'Default servers listed first. Save settings to apply.';
+});
 document.querySelector('#add-server')!.addEventListener('click', () => {
 	try {
 		const input = document.querySelector<HTMLInputElement>('#new-server')!;

@@ -1,0 +1,9 @@
+[
+	{ "url": "https://pgpkeys.eu", "protocol": "hkp", "v6": true },
+	{ "url": "https://pgp.asia", "protocol": "hkp", "v6": true },
+	{ "url": "https://pgp.id", "protocol": "hkp", "v6": true },
+	{ "url": "https://keys.openpgp.org", "protocol": "vks" },
+	{ "url": "hkps://keyserver.ubuntu.com", "protocol": "hkp" },
+	{ "url": "hkps://pgp.surfnet.nl", "protocol": "hkp", "v6": true },
+	{ "url": "hkps://pgp.mailbox.org", "protocol": "hkp" }
+]

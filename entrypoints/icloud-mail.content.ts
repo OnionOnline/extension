@@ -142,8 +142,8 @@ async function signingKey(scope: HTMLElement): Promise<{ sender: string; identit
 		? signingIdentityForSender(keyring.identities, sender, preferences.defaultIdentity)
 		: fallbackSigningIdentity(keyring.identities, preferences.defaultIdentity, keyring.defaultFingerprint);
 	if (!identity) throw new Error(sender
-		? `No local signing key matches the From address ${sender}. Import its private key into GnuPG before signing.`
-		: 'No local private signing key is available. Import one into GnuPG and choose it in Settings.');
+		? `No local signing key matches the From address ${sender}. Enable the application holding its private key in Settings.`
+		: 'No local private signing key is available. Enable a local application and choose a signing key in Settings.');
 	return { sender, identity, keyring };
 }
 

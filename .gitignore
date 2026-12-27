@@ -28,3 +28,4 @@ yarn.lock
 bun.lock
 bun.lockb
 preview/
+/native/rpgp/target/

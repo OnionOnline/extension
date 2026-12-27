@@ -1,16 +1,13 @@
 import { browser } from 'wxt/browser';
 import { keyDetectionOrder } from './key-sources';
+import { keyServerPreferences, serverUrl, SERVER_LIST_VERSION } from './key-servers';
+import { providerSettings } from './provider-settings';
 import type { Preferences } from './types';
 import type { RotationState } from './rotations';
 
-export const DEFAULT_SERVERS = [
-	'https://keys.openpgp.org',
-	'hkps://keyserver.ubuntu.com',
-	'hkps://pgp.surfnet.nl',
-	'hkps://pgp.mailbox.org',
-];
+export { DEFAULT_SERVERS, lookupUrls, serverUrl } from './key-servers';
+
 const KEY = 'preferences';
-const REMOVED_SERVER = 'hkps://keys.mailvelope.com';
 
 export function emailAddress(value: string): string {
 	const email = value.trim().toLowerCase();
@@ -18,36 +15,11 @@ export function emailAddress(value: string): string {
 	return email;
 }
 
-export function serverUrl(value: string): string {
-	const url = new URL(value.trim());
-	const host = url.hostname.toLowerCase();
-	if (!['https:', 'hkps:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.port ||
-		(url.pathname && url.pathname !== '/') ||
-		!host.includes('.') || host === 'localhost' || host.endsWith('.local') ||
-		/^\d+(?:\.\d+){3}$/.test(host) || host.startsWith('[')) {
-		throw new Error('Key server must be a public HTTPS or HKPS host, with no path, port, or credentials.');
-	}
-	return `${url.protocol}//${host}`;
-}
-
-export function lookupUrls(server: string, email: string): string[] {
-	const normalized = serverUrl(server);
-	const origin = normalized.replace(/^hkps:\/\//, 'https://');
-	const vks = `${origin}/vks/v1/by-email/${encodeURIComponent(email)}`;
-	const hkp = `${origin}/pks/lookup?op=get&options=mr&search=${encodeURIComponent(email)}`;
-	return normalized.startsWith('hkps://') ? [hkp, vks] : [vks, hkp];
-}
-
 export async function getPreferences(): Promise<Preferences> {
-	const stored = (await browser.storage.local.get(KEY))[KEY] as (Partial<Preferences> & { backend?: 'gpg' | 'pgp'; recipientKeys?: Record<string, unknown>; recipientIdentities?: Record<string, string> }) | undefined;
-	const keyServers = stored?.keyServers?.length ? [...stored.keyServers] : [...DEFAULT_SERVERS];
-	const removedServer = keyServers.includes(REMOVED_SERVER);
-	if (removedServer) {
-		const updated = keyServers.filter((server) => server !== REMOVED_SERVER);
-		for (const server of DEFAULT_SERVERS) if (!updated.includes(server)) updated.push(server);
-		keyServers.splice(0, keyServers.length, ...updated);
-	}
+	const stored = (await browser.storage.local.get(KEY))[KEY] as (Partial<Preferences> & { serverListVersion?: number; backend?: 'gpg' | 'pgp'; recipientKeys?: Record<string, unknown>; recipientIdentities?: Record<string, string> }) | undefined;
+	const { servers: keyServers, migrated } = keyServerPreferences(stored?.keyServers, stored?.serverListVersion);
 	const preferences: Preferences = {
+		providers: providerSettings(stored?.providers),
 		keyServers,
 		keyDetectionOrder: keyDetectionOrder(stored?.keyDetectionOrder),
 		defaultIdentity: stored?.backend === 'pgp' ? '' : stored?.defaultIdentity ?? '',
@@ -67,7 +39,7 @@ export async function getPreferences(): Promise<Preferences> {
 			await browser.storage.local.set({ rotationState: state });
 		}
 	}
-	if (stored?.backend || removedServer || stored?.recipientKeys || stored?.recipientIdentities) await browser.storage.local.set({ [KEY]: preferences });
+	if (stored?.backend || migrated || stored?.recipientKeys || stored?.recipientIdentities) await browser.storage.local.set({ [KEY]: { ...preferences, serverListVersion: SERVER_LIST_VERSION } });
 	return preferences;
 }
 
@@ -76,11 +48,13 @@ export async function savePreferences(value: Preferences): Promise<void> {
 	if (!keyServers.length) throw new Error('Add at least one key server.');
 	const detectionOrder = keyDetectionOrder(value.keyDetectionOrder);
 	await browser.storage.local.set({ [KEY]: {
+		serverListVersion: SERVER_LIST_VERSION,
+		providers: providerSettings(value.providers),
 		keyServers,
 		keyDetectionOrder: detectionOrder,
 		defaultIdentity: value.defaultIdentity,
 		autoDecrypt: value.autoDecrypt,
 		attachPublicKey: value.attachPublicKey,
 		showEncryptOnlyForOnion: value.showEncryptOnlyForOnion,
-	} satisfies Preferences });
+	} satisfies Preferences & { serverListVersion: number } });
 }

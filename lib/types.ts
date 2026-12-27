@@ -1,4 +1,11 @@
+import type { ProviderSettings } from './provider-settings';
+
 export interface Identity {
+	version?: number;
+	algorithm?: string;
+	providers?: string[];
+	revoked?: boolean;
+	invalid?: boolean;
 	fingerprint: string;
 	label: string;
 	emails: string[];
@@ -37,6 +44,7 @@ export interface RecipientKeyOverride {
 }
 
 export interface Preferences {
+	providers: ProviderSettings;
 	keyServers: string[];
 	keyDetectionOrder: KeySource[];
 	defaultIdentity: string;
@@ -54,6 +62,8 @@ export interface PageContext {
 }
 
 export type Request =
+	| { type: 'providers'; refresh?: boolean }
+	| { type: 'providerDiagnostics' }
 	| { type: 'keyring' }
 	| { type: 'contentKeyring' }
 	| { type: 'localPublicKeys' }

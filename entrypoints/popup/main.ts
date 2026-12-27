@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { send } from '../../lib/client';
+import { serverLabel } from '../../lib/key-servers';
 import { decryptWithPassphrase } from '../../lib/passphrase-prompt';
 import { isMailProviderUrl } from '../../lib/mail-providers';
 import { recipientAccessNote, recipientTargets } from '../../lib/recipient-targets';
@@ -112,7 +113,7 @@ function renderKeyMenu(): void {
 				toolkitReference.value = '';
 				validateToolkitReference();
 				toolkitFile.value = '';
-				toolkitKeyNote.textContent = heading === 'Detected key' ? `Found using ${detectedKey?.server || 'the configured key sources'}.`
+				toolkitKeyNote.textContent = heading === 'Detected key' ? `Found using ${serverLabel(detectedKey?.server || 'the configured key sources')}.`
 					: key.emails.includes(email) ? 'Using the selected local public key.' : `This key is not labelled for ${email}. Only its private-key holder can decrypt the message.`;
 				closeKeyMenu();
 			});
@@ -140,7 +141,7 @@ function selectDetectedKey(): void {
 	if (detectedKey) {
 		selectedRecipientKey = { source: 'detected', fingerprint: detectedKey.fingerprint };
 		toolkitKeySearch.value = publicKeyLabel(detectedKey, localPublicKeys, email);
-		toolkitKeyNote.textContent = `Found using ${detectedKey.server}.`;
+		toolkitKeyNote.textContent = `Found using ${serverLabel(detectedKey.server)}.`;
 	} else {
 		const local = localPublicKeys.find((key) => key.emails.includes(email));
 		selectedRecipientKey = local ? { source: 'local', fingerprint: local.fingerprint } : null;
@@ -372,7 +373,7 @@ for (const action of ['encrypt', 'decrypt'] as const) {
 				: await decryptWithPassphrase(input.value, passphraseForm);
 			if (epoch !== toolkitEpoch) return;
 			input.value = result;
-			status.textContent = action === 'encrypt' ? 'Encrypted. Review and copy the message.' : 'Decrypted locally.';
+			status.textContent = action === 'encrypt' ? 'Encrypted. Review and copy the message.' : 'Decrypted locally. Verify the sender separately. Outgoing security rules do not apply to received mail.';
 		} catch (error) { if (epoch === toolkitEpoch) report(error); }
 	});
 }

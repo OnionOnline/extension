@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { routingFields } from '../lib/provider-settings';
 import { emailAddress, getPreferences, lookupUrls, savePreferences } from '../lib/preferences';
 import { domainKeyUrls, wkdLocations } from '../lib/discovery';
 import { getRotationState, saveRotationState } from '../lib/rotations';
@@ -215,9 +216,51 @@ async function nativeCredential(): Promise<string> {
 	return nativeCredentialPromise;
 }
 
+let supportsProviders = false;
+let port: ReturnType<typeof browser.runtime.connectNative> | undefined;
+let idleTimer: ReturnType<typeof setTimeout>;
+let nativeQueue = Promise.resolve();
+
+// The native framing protocol has no request IDs. Keep one outstanding call per port.
+function exchange(request: Record<string, unknown>): Promise<Response> {
+	clearTimeout(idleTimer);
+	const connection = port ??= browser.runtime.connectNative(HOST);
+	return new Promise<Response>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			disconnected();
+			connection.disconnect();
+		}, 120_000);
+		function cleanup() {
+			clearTimeout(timer);
+			connection.onMessage.removeListener(receive);
+			connection.onDisconnect.removeListener(disconnected);
+		}
+		function disconnected() {
+			cleanup();
+			port = undefined;
+			nativeAuthenticated = false;
+			reject(new Error(browser.runtime.lastError?.message || 'Native connector disconnected.'));
+		}
+		function receive(reply: unknown) {
+			cleanup();
+			idleTimer = setTimeout(() => {
+				port = undefined;
+				nativeAuthenticated = false;
+				connection.disconnect();
+			}, 30_000);
+			resolve(reply as Response);
+		}
+		connection.onMessage.addListener(receive);
+		connection.onDisconnect.addListener(disconnected);
+		try { connection.postMessage(request); } catch { disconnected(); }
+	});
+}
+
 async function nativeMessage(request: Record<string, unknown>): Promise<Response> {
 	try {
-		return await browser.runtime.sendNativeMessage(HOST, request) as Response;
+		const result = nativeQueue.then(() => exchange(request));
+		nativeQueue = result.then(() => {}, () => {});
+		return await result;
 	} catch (error) {
 		throw new Error(`Native OpenPGP bridge is not connected. Install the native host using README.md, then restart the browser. ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -226,15 +269,16 @@ async function nativeMessage(request: Record<string, unknown>): Promise<Response
 async function ensureNativeAuthentication(token: string): Promise<void> {
 	if (nativeAuthenticated) return;
 	if (!nativePairing) nativePairing = (async () => {
-		let reply = await nativeMessage({ action: 'ping', authToken: token });
+		let reply = await nativeMessage({ action: 'ping', protocolVersion: 2, authToken: token });
 		if (!reply.ok && reply.code === 'AUTH_REQUIRED') {
 			reply = await nativeMessage({ action: 'register', authToken: token });
 			if (!reply.ok) throw new Error(reply.error || 'Native host pairing failed. Rerun setup from Settings.');
-			reply = await nativeMessage({ action: 'ping', authToken: token });
+			reply = await nativeMessage({ action: 'ping', protocolVersion: 2, authToken: token });
 		}
 		if (!reply.ok || (reply.data as { version?: number } | undefined)?.version !== 2) {
 			throw new Error(!reply.ok && reply.code === 'AUTH_DENIED' ? reply.error : 'The native host is outdated or not paired. Rerun setup from Settings.');
 		}
+		supportsProviders = (reply.data as { protocolVersion?: number }).protocolVersion === 2;
 		nativeAuthenticated = true;
 	})();
 	try { await nativePairing; }
@@ -244,11 +288,13 @@ async function ensureNativeAuthentication(token: string): Promise<void> {
 async function native(action: string, fields: Record<string, unknown> = {}): Promise<any> {
 	const token = await nativeCredential();
 	await ensureNativeAuthentication(token);
-	let reply = await nativeMessage({ action, ...fields, authToken: token });
+	const settings = (await getPreferences()).providers;
+	const call = () => nativeMessage({ action, ...fields, ...routingFields(settings, supportsProviders), authToken: token });
+	let reply = await call();
 	if (!reply.ok && reply.code === 'AUTH_REQUIRED') {
 		nativeAuthenticated = false;
 		await ensureNativeAuthentication(token);
-		reply = await nativeMessage({ action, ...fields, authToken: token });
+		reply = await call();
 	}
 	if (!reply?.ok) {
 		const error = new Error(reply?.error || 'OpenPGP host is unavailable. Install it from the README.') as Error & { code?: string };
@@ -288,7 +334,7 @@ async function lookupRemote(email: string, preferences: Preferences): Promise<Re
 						const index = await fetchText(url.replace('op=get', 'op=index'));
 						const fingerprints = index.split(/\r?\n/).filter((line) => line.startsWith('pub:'))
 							.map((line) => line.split(':'))
-							.filter((parts) => /^[A-Fa-f0-9]{40,64}$/.test(parts[1] || ''))
+							.filter((parts) => /^(?:[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})$/.test(parts[1] || ''))
 							.map((parts) => ({ fingerprint: parts[1]!, created: Number(parts[4]) || 0 }))
 							.sort((a, b) => b.created - a.created);
 						if (fingerprints.length) targets = fingerprints.map(({ fingerprint }) =>
@@ -477,6 +523,8 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number, 
 	if (request.type === 'rotationAlerts') return rotationAlerts();
 	if (request.type === 'checkRotations') return runRotationScan(true);
 	if (request.type === 'resolveRotation') return resolveRotation(request.email, request.action);
+	if (request.type === 'providers') return native(request.refresh ? 'refreshProviders' : 'getCapabilities');
+	if (request.type === 'providerDiagnostics') return native('getDiagnostics');
 	if (request.type === 'keyring') return native('keyring');
 	if (request.type === 'contentKeyring') {
 		const keyring = await native('keyring') as Keyring;
@@ -610,8 +658,7 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number, 
 		const preferredIdentity = request.identity !== undefined
 			? (request.identity || keyring.defaultFingerprint)
 			: (preferences.defaultIdentity || keyring.defaultFingerprint);
-		const identity = request.identity || (keyring.identities.some((item) => item.fingerprint === preferredIdentity)
-			? preferredIdentity : keyring.defaultFingerprint);
+		const identity = preferredIdentity;
 		if (!keyring.identities.some((item) => item.fingerprint === identity)) throw new Error('Choose an available local OpenPGP identity.');
 		if (request.sign) {
 			const sender = request.sender ? emailAddress(request.sender) : '';
@@ -655,7 +702,7 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number, 
 		return native('sign', { text: request.text, identity: request.identity, passphrase: request.passphrase });
 	}
 	if (request.type === 'openSigner') {
-		if (!/^[0-9a-f-]{36}$/.test(request.id) || !/^[A-F0-9]{40}$/.test(request.identity)) throw new Error('Invalid signing request.');
+		if (!/^[0-9a-f-]{36}$/.test(request.id) || !/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(request.identity)) throw new Error('Invalid signing request.');
 		if (!senderTabId) throw new Error('Open a webmail draft first.');
 		const sender = request.sender ? emailAddress(request.sender) : '';
 		const fallback = request.fallback === true && !sender;
@@ -688,7 +735,7 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number, 
 			return { email: session.sender, identity: session.identity, identities, fallback: session.fallback, mode: session.mode };
 		}
 		if (typeof request.passphrase !== 'string' || (!session.fallback && !request.passphrase) || request.passphrase.length > 4096) throw new Error('Invalid passphrase.');
-		if (!/^[A-F0-9]{40}$/.test(request.identity)) throw new Error('Choose a signing key.');
+		if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(request.identity)) throw new Error('Choose a signing key.');
 		const keyring = await native('keyring') as Keyring;
 		if (!keyring.identities.some((item) => item.fingerprint === request.identity && (session.fallback || item.emails.includes(session.sender)))) {
 			throw new Error(`The signing key must match the From address ${session.sender}.`);
@@ -889,7 +936,7 @@ export default defineBackground(() => {
 			const request = input as Request;
 			const fromWebPage = Boolean(sender.tab && sender.url?.startsWith('https://'));
 			if (sender.tab && !fromWebPage && !sender.url?.startsWith(browser.runtime.getURL('/'))) throw new Error('Only HTTPS pages are supported.');
-			if (fromWebPage && ['savePreferences', 'preferences', 'keyring', 'inspect', 'siteKey', 'rotationAlerts', 'checkRotations', 'resolveRotation', 'viewerText', 'completeViewer', 'pageAction', 'icloudPageContext', 'signerSession', 'signWithPassphrase'].includes(request.type)) {
+			if (fromWebPage && ['providers', 'providerDiagnostics', 'savePreferences', 'preferences', 'keyring', 'inspect', 'siteKey', 'rotationAlerts', 'checkRotations', 'resolveRotation', 'viewerText', 'completeViewer', 'pageAction', 'icloudPageContext', 'signerSession', 'signWithPassphrase'].includes(request.type)) {
 				throw new Error('This action is only available in the extension.');
 			}
 			return { ok: true, data: await dispatch(request, sender.url, sender.tab?.id, sender.frameId) };

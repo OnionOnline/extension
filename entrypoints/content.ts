@@ -614,8 +614,8 @@ async function encryptComposer(scope: HTMLElement, selected?: { identity?: strin
 			: fallbackSigningIdentity(signingKeys.identities, signingPreferences.defaultIdentity, signingKeys.defaultFingerprint)
 		: selected?.identity;
 	if (selected?.sign && !identity) throw new Error(sender
-		? `No local signing key matches the From address ${sender}. Import its private key into GnuPG before signing.`
-		: 'No local private signing key is available. Import one into GnuPG and choose it in Settings.');
+		? `No local signing key matches the From address ${sender}. Enable the application holding its private key in Settings.`
+		: 'No local private signing key is available. Enable a local application and choose a signing key in Settings.');
 	const request: EncryptRequest = {
 		type: 'encrypt', text, recipients, identity,
 		keyReference: selected?.keyReference, keyData: selected?.keyData,
@@ -1149,8 +1149,8 @@ async function signDraft(scope: HTMLElement): Promise<void> {
 		? signingIdentityForSender(keyring.identities, sender, preferences.defaultIdentity)
 		: fallbackSigningIdentity(keyring.identities, preferences.defaultIdentity, keyring.defaultFingerprint);
 	if (!identity) throw new Error(sender
-		? `No local signing key matches the From address ${sender}. Import its private key into GnuPG before signing.`
-		: 'No local private signing key is available. Import one into GnuPG and choose it in Settings.');
+		? `No local signing key matches the From address ${sender}. Enable the application holding its private key in Settings.`
+		: 'No local private signing key is available. Enable a local application and choose a signing key in Settings.');
 	const apply = (signed: string, chosenIdentity: string) => {
 		if (!field.isConnected || fieldValue(field) !== text) throw new Error('The draft changed while signing. Try again.');
 		const currentSender = composeSender(scope);
@@ -1706,6 +1706,10 @@ function scanPgp(): number {
 			button.querySelectorAll('svg').forEach((svg) => svg.setAttribute('style', 'display:block;width:16px;height:16px;flex:none'));
 		};
 		setButton('Show', eyeIcon);
+		const warning = content.createElement('small');
+		warning.textContent = 'Decrypted locally. Verify the sender separately. Older mail may use different protection.';
+		warning.style.cssText = 'font:12px/1.5 system-ui;color:inherit;opacity:0.85';
+		warning.hidden = true;
 		const plaintext = content.createElement('div');
 		plaintext.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:inherit';
 		plaintext.hidden = true;
@@ -1716,6 +1720,7 @@ function scanPgp(): number {
 			if (dismissed || !host.isConnected) return;
 			node.style.display = 'none';
 			plaintext.hidden = false;
+			warning.hidden = false;
 			setButton('Hide', eyeOffIcon);
 		};
 		const decrypt = async (interactive = false) => {
@@ -1750,6 +1755,7 @@ function scanPgp(): number {
 			} else {
 				node.style.display = originalDisplay;
 				plaintext.hidden = true;
+				warning.hidden = true;
 				setButton('Show', eyeIcon);
 			}
 		});
@@ -1763,7 +1769,7 @@ function scanPgp(): number {
 			host.remove();
 		});
 		controls.append(button, dismissButton);
-		root.append(plaintext, controls);
+		root.append(plaintext, warning, controls);
 		node.after(host);
 		node.addEventListener('pointerenter', () => { lastPgpHost = host; });
 		node.addEventListener('focusin', () => { lastPgpHost = host; });

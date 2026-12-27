@@ -1,69 +1,170 @@
-# Connect Onion Email to GnuPG
-
-Onion Email uses **GnuPG** (`gpg`) installed on your computer. It encrypts messages with GnuPG's [RFC 4880 compliance option](https://www.gnupg.org/documentation/manuals/gnupg/Compliance-Options.html). This mode is intended for compatibility with OpenPGP clients that support RFC 4880, including Broadcom PGP; it cannot guarantee compatibility with every key type or client version. The extension does not call Broadcom PGP Command Line or Sequoia PGP. The browser extension cannot run local programs directly, so it sends requests through a native messaging host. If Settings shows a bridge error or **Specified native messaging host not found**, register that host for the browser you are testing.
+# Onion Email native connector
 
 ## What the bridge does
 
-The extension sends message text and public-key data to `native/host.py` through the browser's native messaging API. The host runs `gpg` to list identities, parse public keys, encrypt, and decrypt. Its secret keys remain in the GnuPG keyring. GnuPG's local agent gets the first chance to ask for a passphrase. If it cannot, the extension asks and retries with GnuPG's [loopback file-descriptor input](https://gnupg.org/documentation/manuals/gnupg/GPG-Esoteric-Options.html). Recipient public keys are imported into a temporary GnuPG home for encryption. The `--rfc4880` option is applied when creating encrypted messages; decryption accepts formats supported by the installed GnuPG version.
+The desktop extension uses the local native messaging host `email.onion.gpg`. It discovers OpenPGP applications and routes each operation to an enabled engine. Installing the connector does not migrate, replace or delete existing OpenPGP keys. Each application retains its private keys. Browser settings and key rotation records are separate for each browser.
 
-The passphrase form is shown only after GnuPG reports that one is needed. Page decryption opens a small extension owned popup window, with a tab fallback if the popup cannot open. The prompt contains only a passphrase label and password field; press Enter to unlock. It closes after success and returns plaintext to the original page. The encrypted prompt session expires after five minutes. The field uses `autocomplete="current-password"`, so your browser or password manager can offer a saved entry if it supports extension pages. Onion Email cannot read a password manager vault or force autofill. The field is cleared after submission. The passphrase travels only through extension messaging to the local native host and then through a one-time standard-input pipe to GnuPG. It is not saved in extension storage, a temporary file, or a process argument. As with any entered secret, it exists briefly in the browser and host process memory while the request runs.
+## Install a verified release
 
-Onion Email does not cache passphrases or override GnuPG's cache lifetime. The local `gpg-agent` controls that separately. Its [documented defaults](https://www.gnupg.org/documentation/manuals/gnupg/Agent-Options.html) are 600 seconds since the last access and a 7,200 second maximum; your agent configuration can change them. A browser password manager may retain a passphrase if you choose to save it there.
+Use **Settings → Connection → All detected browsers → Copy command** in a tagged build. Run it in Terminal or PowerShell under your regular account. It requires Python 3.10+ and a recent authenticated [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). Use only a [release](https://github.com/OnionOnline/extension/releases) with native assets for your system.
 
-The installer writes a small native host manifest for the selected browser. It records the absolute path to the host and allows registered extension IDs (or Onion Email's fixed Firefox ID) to connect. The browser passes the caller identity to the host. Setup also marks that caller as ready to pair. The extension automatically generates a random 256-bit credential on first connection and stores it in browser local storage; the host stores only its SHA-256 hash in a user-only file beside the installed host. Every later request must match both the caller and credential. No credential is entered manually. If browser storage is cleared or the host reports an authorization mismatch, rerun setup in that browser to allow automatic pairing again. An older host must be reinstalled to support this check. This extra credential does not protect against a compromised extension or another process running as your user.
+If you already have a trusted source checkout, replace `TAG` with that exact version and run the verifier directly.
 
-You may run setup separately for Chrome, Chromium, Edge, and Firefox; their manifests can all point to the same local host and GnuPG keyring. Open Settings in each browser to get that browser's Extension ID. It does not install GnuPG, import keys into your permanent keyring, or copy private keys. Remote public-key discovery is performed by the extension; see [README.md](../README.md#website-key-discovery) for its lookup sources.
-
-## Before you start
-
-1. Install GnuPG and confirm `gpg --version` and `gpg --list-secret-keys` work in Terminal or PowerShell. Create or import a key pair if needed. If your private key exists only in another client, export and import it into GnuPG using that client's supported key transfer process.
-2. Install Python 3. On macOS and Linux, the setup command uses `curl` and `tar`; on Windows, it uses PowerShell's `Invoke-WebRequest` and `Expand-Archive`. It downloads a temporary archive of the [Onion Email extension source](https://github.com/OnionOnline/extension), installs the native host into a stable user directory, and removes the download after setup, including when setup fails. Git is not required.
-3. Build and load the extension as described in [README.md](../README.md#build-and-load). Use the extension's actual browser window for the connection check; `preview/options.html` is a visual mockup and cannot call native messaging.
-
-Settings shows the current extension ID and a **Copy ID** button under **Info**. When the bridge is unavailable, choose Chrome, Chromium, Edge, or Firefox in the error panel and use **Copy command**. The command can be pasted from any working directory. The browser manifest points to the installed host under your user data directory, not the temporary download.
-
-## Chrome, Chromium, and Edge
-
-1. Open the browser's extensions page and enable Developer mode. You can copy the ID shown for **Onion Email** from Settings.
-2. Paste the command shown in Settings into Terminal, or use this example from any directory after replacing `YOUR_EXTENSION_ID` with that ID:
-
-   ```sh
-   ( temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/onion-email.XXXXXX")" || exit 1; trap 'rm -rf "$temp_dir"' EXIT; curl --fail --location --silent --show-error 'https://github.com/OnionOnline/extension/archive/refs/heads/main.tar.gz' -o "$temp_dir/source.tar.gz" && mkdir "$temp_dir/source" && tar -xzf "$temp_dir/source.tar.gz" -C "$temp_dir/source" --strip-components=1 && python3 "$temp_dir/source/scripts/setup-native.py" --browser chrome --extension-id YOUR_EXTENSION_ID )
-   ```
-
-   Use `--browser chromium` or `--browser edge` for those browsers. On Windows, copy the PowerShell command from Settings or use the example below.
-
-3. Restart the browser, open **Onion Email Settings**, and click **Refresh keys**. The connection banner should show the GnuPG version and the number of local secret keys.
-
-The Chrome development preview uses a separate browser profile. Use the ID shown in that preview's `chrome://extensions` page, even if you installed another copy of Onion Email in your regular profile. If an unpacked extension's ID changes, repeat step 2 with the new ID.
-
-## Firefox
-
-Paste the command shown in Firefox Settings into Terminal, or run this from any directory:
-
-```sh
-( temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/onion-email.XXXXXX")" || exit 1; trap 'rm -rf "$temp_dir"' EXIT; curl --fail --location --silent --show-error 'https://github.com/OnionOnline/extension/archive/refs/heads/main.tar.gz' -o "$temp_dir/source.tar.gz" && mkdir "$temp_dir/source" && tar -xzf "$temp_dir/source.tar.gz" -C "$temp_dir/source" --strip-components=1 && python3 "$temp_dir/source/scripts/setup-native.py" --browser firefox )
+```bash
+python3 scripts/install-release.py TAG
 ```
-
-Firefox uses the extension ID `extension@onion.email`, so no ID argument is needed. Restart Firefox and click **Refresh keys** in Settings.
-
-## Windows PowerShell
-
-Use the PowerShell command shown in Settings. This example works from any directory after replacing `YOUR_EXTENSION_ID` with the ID shown in Settings:
 
 ```powershell
-& { $tempDir=Join-Path ([System.IO.Path]::GetTempPath()) ('onion-email-' + [guid]::NewGuid().ToString('N')); try { New-Item -ItemType Directory -Path $tempDir -Force | Out-Null; $archive=Join-Path $tempDir 'source.zip'; Invoke-WebRequest -Uri 'https://github.com/OnionOnline/extension/archive/refs/heads/main.zip' -OutFile $archive -ErrorAction Stop; Expand-Archive -LiteralPath $archive -DestinationPath $tempDir -ErrorAction Stop; $setup=Join-Path $tempDir 'extension-main/scripts/setup-native.py'; if (-not (Test-Path -LiteralPath $setup)) { throw 'Onion Email setup file is missing from the downloaded archive.' }; py -3 $setup --browser chrome --extension-id YOUR_EXTENSION_ID; if ($LASTEXITCODE -ne 0) { throw 'Could not install Onion Email native host.' } } finally { Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue } }
+py -3 scripts/install-release.py TAG
 ```
 
-The setup helper builds `native/host.exe` with PyInstaller when it is missing or older than its Python source, copies it to `%LOCALAPPDATA%\OnionEmail\NativeHost`, then registers the host and its user registry entry. It installs PyInstaller for the current user if needed. Use `--browser chromium`, `--browser edge`, or `--browser firefox` as appropriate; omit `--extension-id` for Firefox. Ensure GnuPG is available to the host on PATH.
+The generated command verifies the downloaded bootstrap against the GitHub Actions identity for `OnionOnline/extension/.github/workflows/native-release.yml` and the selected tag. The bootstrap repeats the attestation check on the platform checksum manifest, verifies the archive SHA-256, and accepts only the expected files. Trust derives from the GitHub CLI’s trusted signing roots and the repository, workflow and tag constraints. Keep the release workflow and release tags protected. A verification failure stops setup.
 
-## If the connection still fails
+Restart your browser. Open Settings to pair, refresh applications, and check the full fingerprint of your identity. A validated manifest confirms the registration file. A **Connected** result in Settings confirms the extension exchanged messages with its host.
 
-- **Specified native messaging host not found:** The manifest is missing for this browser, the extension ID differs, or the browser has not restarted. Run the installer with the exact browser and ID shown in Settings, then restart.
-- **Native host is outdated, not paired, or credential does not match:** Rerun the setup command from this browser's Settings. The extension pairs automatically on its next connection; no key entry is needed.
-- **Host path is missing:** The installed host file was removed. Rerun the setup command shown in Settings.
-- **GnuPG is not installed or is not on PATH:** Check `gpg --version` and make GnuPG available to the browser's native host process. On macOS, the host also checks common Homebrew paths.
-- **Connected but no secret keys:** GnuPG sees no key pair. Import or generate a key with the same user account that runs the browser, then click **Refresh keys**.
-- **Decryption requests a passphrase:** The extension opens its passphrase form and retries. If GnuPG still rejects it, check that the local key pair matches the encrypted message. A password manager may or may not offer autofill on a browser extension page.
+## Development setup
 
-The Settings error shows a ready-to-run install command containing the current Chromium extension ID. The installer prints the manifest path it created, which helps confirm which browser received the registration. The one-line commands depend on the setup files being published in the linked GitHub repository. If you are testing an unpublished local checkout, run its `scripts/setup-native.py` by absolute path instead; it copies the host to the same stable user directory.
+Install a local OpenPGP application if needed. From a reviewed checkout, the universal command is
+
+```bash
+python3 scripts/setup-native.py
+```
+
+Windows source builds need PyInstaller installed explicitly, then `py -3 scripts/setup-native.py`. Verified Windows packages include the launcher. Users do not need a Rust compiler. A developer can build the optional standalone helper before setup with `cargo build --manifest-path native/rpgp/Cargo.toml --release --locked`.
+
+The transitional command below downloads the current main branch without a release attestation. Review the source before use. Development builds also generate a PowerShell command in Settings.
+
+```bash
+(
+	temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/onion-email.XXXXXX")" || exit 1
+	trap 'rm -rf "$temp_dir"' EXIT
+	curl --fail --location --silent --show-error \
+		'https://github.com/OnionOnline/extension/archive/refs/heads/main.tar.gz' \
+		-o "$temp_dir/source.tar.gz" &&
+	mkdir "$temp_dir/source" &&
+	tar -xzf "$temp_dir/source.tar.gz" -C "$temp_dir/source" --strip-components=1 &&
+	python3 "$temp_dir/source/scripts/setup-native.py"
+)
+```
+
+| Setup option | Effect |
+| --- | --- |
+| `--browser auto` | Default. Register detected browser families for this account. |
+| `--browser all` | Explicitly write registrations for all supported families, including absent ones. |
+| `--browser brave`, `--browser firefox` | Limit registration to the selected family. Use `--help` for names. |
+| `--extension-id ID` | Permit that exact unpacked Chromium ID. Copy it from the installed extension. |
+| `--backend auto` | Restore automatic routing. Other initial preferences are `gnupg`, `gpg`, `sequoia`, `rnp`, `rpgp`. |
+| `--dry-run` | Preview registrations and executable probes without installing files. |
+| `--doctor` | Inspect manifests, providers and key store access. |
+| `--uninstall` | Remove owned registrations and the runtime after the last registration. Retain provider configuration and key databases. |
+
+The default Chromium origin is `chrome-extension://pbjpjkbpnblpmknhjdejbphnkmfngnfg/`. Firefox uses `extension@onion.email`. Each browser pairs a random credential on first connection. Setup keeps existing credential hashes and permits fresh pairing for selected browsers. Reinstall after losing a browser credential. Uninstall before reinstalling to clear all pairings and authorized development IDs.
+
+## Choose a local application
+
+1. Open **Settings → OpenPGP applications**. Each row shows the executable version, supported key formats, public and private key counts, and PQ capabilities. Expand **Key database** for the database and executable paths.
+2. Keep **Automatic** to select a compatible engine. Choose a **Preferred application** to try it first or check **Use only this application** to require it. Clear an application’s checkbox to exclude it from operations in this browser. Discovery and diagnostics can still probe its status.
+3. Save settings, then choose the preferred local signing and encryption key under **Your identity**. Confirm its full fingerprint. A detected sender address must match the signing key.
+4. Choose **Refresh applications** after installing an engine, connecting a token or changing keys. Discovery is cached briefly on the native port. The connector checks file changes on requests and rereads key availability before new outgoing operations.
+
+Automatic mode considers the operation, selected identity, recipient certificates, formats, algorithms, hardware requirements and local secret keys. It favors the newest compatible GnuPG for a shared keyring. It never silently imports a recipient into a permanent database. Permanent public-key import requires the exact destination, fingerprint and explicit confirmation. Duplicate primary fingerprints of the same version share one inventory entry, even when two installations expose the same keyring. Separate keys with the same email remain distinct.
+
+## Compatibility and test coverage
+
+| Integration | Status | Details |
+| --- | --- | --- |
+| GnuPG 2.5.24 | Tested on macOS arm64 | v4 RSA and v5 LibrePGP Ed448 with Kyber/ML-KEM hybrid encryption. PQ encryption requires the runtime enforcement flag. |
+| GPG Suite / MacGPG 2.2.41 | Tested on macOS arm64 | v4 round trip in a dedicated store. Its shared keyring containing a v5 certificate was unreadable. |
+| Gpg4win | Implemented, Windows testing pending | GnuPG CLI discovery via local installation directories and registry. |
+| GpgFrontend / GnuPG | Shared database adapter | Uses its GnuPG keyring. A GUI pointing to the same executable and database does not create another copy of each key. |
+| GpgFrontend / rPGP | Direct integration unavailable | GpgFrontend 2.3.0 decrypted a v6 hybrid message from the extension. Direct access to its live rPGP store is unavailable. The connector leaves its private SQLite database untouched. See [GpgFrontend key storage](https://gpgfrontend.bktus.com/advanced/key-storage/). |
+| Sequoia sq 1.5.1 | Tested on macOS arm64 | v6 Ed25519/X25519, Ed448/X448, ML-DSA-65/Ed25519 + ML-KEM-768/X25519, Modern PQ and SLH-DSA-SHAKE-128s, 128f and 256s round trips. CLI features are probed at runtime. Tested passphrase-protected software keys with the local input pipe. Where that pipe is unavailable, unlock through the native store. |
+| RNP 0.18.1 | Experimental, tested on macOS arm64 | v4 RSA with matching `rnpkeys`. Combined signing and encryption requires local recipients. |
+| Standalone rPGP 0.23.1 library | Experimental, tested on macOS arm64 | Separate protected store, v6 Modern PQ round trip and rejection of an unprotected secret. No direct smart-card support. |
+| GopenPGP, Broadcom PGP Command Line | Unsupported | No supported adapter in this build. |
+
+The round trips cover cleartext signing, verification, encryption with an embedded signature and decryption using disposable keys. Two-recipient v6 ML-DSA-87/Ed448 and ML-KEM-1024/X448 messages were also decrypted across Sequoia and rPGP in both directions. Exact installed builds determine available algorithms. Support for one algorithm does not establish support for all algorithms in a family.
+
+| Browser / platform | Registration and testing |
+| --- | --- |
+| Chromium and Firefox | Real extension-to-host connections tested in isolated profiles on macOS arm64. Chromium also tested saving, reloading and refreshing a pinned provider and strict policy. |
+| Chrome, Edge, Brave, Vivaldi, Opera | Chromium-family manifests. Derivatives may use fallback locations or restrict native messaging. Test in Settings. |
+| Firefox ESR, Developer Edition, Nightly, LibreWolf, Waterfox | Shared Mozilla manifest where supported. Sandboxed and derivative builds require local verification. |
+| Linux, Windows, Intel macOS | CI targets cover x64 and arm64 for Linux, Windows and macOS. Local testing here covered macOS arm64. |
+| Safari, Tor Browser, mobile | No automatic integration. Safari requires separate packaging. Tor Browser protections are left intact. |
+
+## Key formats and outgoing rules
+
+Choose **Legacy v4 only**, **LibrePGP v5 only**, **OpenPGP v6 only** or **Automatic**. v4 fingerprints contain 40 hexadecimal digits. Both v5 and v6 contain 64. The connector checks the actual primary and subkey packets. See [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html) for OpenPGP and [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980.html) for the post-quantum combinations. A v4 primary with a v5 subkey may need Automatic. A LibrePGP Kyber packet and a standardized OpenPGP ML-KEM packet use different formats.
+
+Set encryption and signature requirements separately. **Allow classical** permits compatible classical keys. **Require PQ** requires post-quantum capability for that operation. **Require hybrid PQ** requires a combined classical and post-quantum algorithm. For Modern PQ select v6 and hybrid for both, then choose **Sign & Encrypt**. A tested suite uses ML-DSA-87/Ed448 and ML-KEM-1024/X448. A hardware rule requires the relevant local private components to be hardware-backed.
+
+A signature requirement blocks unsigned encryption. The connector checks your own copy and every recipient, validates the requested addresses and fingerprints, and checks encrypted recipient packets before returning ciphertext. Mixed primary versions, ambiguous classical/PQ encryption subkeys and mixed classical/PQ recipient groups are conservatively rejected. Ask for compatible keys or explicitly compose separate messages for each group. The connector never automatically splits delivery. Historical decryption still works with enabled keys. Decrypting old mail does not certify its sender or upgrade its protection.
+
+## Use GpgFrontend
+
+Download the desktop build for your platform and [verify it](https://gpgfrontend.bktus.com/appendix/code-binary-verify/). The [GpgFrontend installation guide](https://gpgfrontend.bktus.com/overview/getting-started/) covers the macOS disk image, Windows MSI and Linux AppImage. The Mac App Store Lite edition uses rPGP only.
+
+1. In GpgFrontend, open **Edit → Settings** or **GpgFrontend → Preferences** on macOS. Go to **Keys & Engines → Key Databases**. Keep the existing database for existing keys. Use **In Profile → Add Key Database** to create a separate rPGP database for v6.
+2. Select the intended database in the main window. Use **Import → File** for existing keys or **Manage Keys → New Keypair** to create one. Check fingerprints, expiry and the signing and encryption algorithms in key details.
+3. For a GnuPG-backed keyring, select the corresponding GnuPG installation in extension Settings. For rPGP, **Export Public Key** gives senders a public certificate. They can select that file in the extension and encrypt without access to the recipient's secret.
+4. To decrypt with an rPGP private key held only by GpgFrontend, open **Workspace → New Text Editor**, paste the complete armored message, click **Decrypt** and unlock the key locally. A v6 Ed448 primary key plus ML-KEM-1024/X448 subkey supports hybrid encryption with classical signatures. Choose the signature requirement according to the actual sender's signing key.
+
+The extension's separate rPGP helper does not read GpgFrontend's private database. [GpgFrontend gfpipe](https://gpgfrontend.bktus.com/advanced/gfpipe/) also needs an exported package. There is no need to copy a private key to receive mail in the desktop app.
+
+## Key servers
+
+The default lookup order starts with **pgpkeys.eu (v6)**, **pgp.asia (v6)** and **pgp.id (v6)**, followed by keys.openpgp.org, keyserver.ubuntu.com, **pgp.surfnet.nl (v6)** and pgp.mailbox.org. The v6 markers indicate confirmed server support, independent of individual certificate availability. The four marked services reported Hockeypuck 2.4.1. See the [Hockeypuck release notes](https://github.com/hockeypuck/hockeypuck/releases) for version support.
+
+Settings preserves customized lists. Choose **Put default servers first** and save to add these defaults before custom entries. The extension and GpgFrontend maintain separate server lists. Lookups can disclose the recipient address to the servers queried. Adding a server does not publish your keys.
+
+## Protected rPGP import
+
+This optional helper maintains its own `~/.onion-email/rpgp` store. Use it only when you intend to create a separate local copy and already have a passphrase-protected backup from a trusted source. Check the fingerprint independently and review the backup and revocation plan. Never paste the secret into webmail, the extension or a command argument.
+
+On macOS, with a release containing the helper, run
+
+```bash
+"$HOME/Library/Application Support/OnionEmail/NativeHost/onion-rpgp" --import-secret < protected-backup.asc
+```
+
+Use the equivalent host directory on Linux. For Windows use Command Prompt input redirection with `onion-rpgp.exe`. The helper checks key bindings and secret packet protection and refuses to overwrite an existing secret. Refresh applications and check the fingerprint. The copy is independent of the original application. Changes and revocations do not synchronize automatically. Only public-key exports are available through native messaging.
+
+## Local configuration
+
+| System | Per-user runtime directory |
+| --- | --- |
+| macOS | `~/Library/Application Support/OnionEmail/NativeHost` |
+| Linux | `$XDG_DATA_HOME/onion-email-extension/native-host` or `~/.local/share/onion-email-extension/native-host` |
+| Windows | `%LOCALAPPDATA%\OnionEmail\NativeHost` |
+
+For nonstandard locations create `providers.json` there and restrict it to your account. Paths must be absolute. Substitute the actual executable and keyring directory. Leave out `home` for the application default.
+
+```json
+{
+	"backend": "auto",
+	"providers": [
+		{
+			"executable": "/opt/homebrew/bin/gpg",
+			"home": "/Users/example/.gnupg"
+		}
+	]
+}
+```
+
+Only approved program names are probed. Keep applications and their parent directories protected from untrusted writers. A browser request cannot specify an executable or key store path.
+
+## Troubleshooting
+
+- **Connection unavailable** — Restart the browser after installation. Run `python3 scripts/setup-native.py --doctor`. Check the exact ID, host file and current user. Rerun setup to pair again. Native messaging cannot run in a static preview.
+- **No application** — Install GnuPG or Sequoia sq 1.x yourself, or configure a nonstandard path above. Check folder permissions. Flatpak and Snap browsers can require platform-specific native messaging support.
+- **Key database unavailable** — Compare the two applications’ key formats. Select the compatible executable and confirm its database. Check agent and pinentry configuration for locked keys and connect any required token.
+- **Incompatible recipients** — Check encryption subkeys, expiration, revocation and the outgoing rules for every recipient including yourself. Avoid changing policy without reviewing the resulting protection.
+- **Report a problem** — Open **Connection diagnostics** and review **Copy sanitized report**. It excludes paths, identities, fingerprints, content and credentials. Do not send key files or passphrases.
+- **Update or rollback** — Reinstall an authenticated version using its exact tag. Each affected runtime file and manifest is replaced atomically. If registration or startup validation fails, setup restores previous files and registry values.
+
+## Protocol and development checks
+
+Version 2 preserves the length-prefixed native messaging framing, origin check, local pairing and prior action names. Use `getCapabilities`, `listProviders`, `refreshProviders`, `listKeyDatabases`, `listKeys`, `listSecretKeys`, `getKeyInfo`, `detectKeyVersion`, `detectMessageAlgorithms`, `checkRecipientCompatibility` and `getDiagnostics` for discovery. The optional `providerId` pins an operation. Older hosts cannot enforce the new policies, so the extension refuses nondefault rules until upgraded.
+
+Run `npm run typecheck`, `npm test`, `npm run test:native`, `npm run build` and `npm run build:firefox -- --mv3`. Conditional tests use temporary stores and skip unavailable tools. For the Rust helper use `cargo clippy --locked --all-targets -- -D warnings` in `native/rpgp`. The pinned rPGP crate is MIT or Apache-2.0. Preserve applicable third-party license notices when packaging helper binaries.

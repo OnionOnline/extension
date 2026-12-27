@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create local visual previews using identifiers from the installed GnuPG keyring."""
+"""Create local visual previews using identifiers from the installed OpenPGP applications."""
 from html import escape
 from pathlib import Path
 import json
@@ -8,17 +8,17 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'native'))
-from host import keyring
+from connector import dispatch
 
 build = root / '.output' / 'chrome-mv3'
 out = root / 'preview'
 out.mkdir(exist_ok=True)
-ring = keyring()
+ring = dispatch({'action':'keyring','protocolVersion':2})
 version = json.loads((root / 'package.json').read_text())['version']
 keys = ring['identities']
 primary = next((key for key in keys if key['fingerprint'] == ring['defaultFingerprint']), None)
-primary_label = primary['label'] if primary else 'No GnuPG key found'
-options = [f'<option value="">Primary GnuPG key — {escape(primary_label)}</option>']
+primary_label = primary['label'] if primary else 'No local key found'
+options = [f'<option value="">Primary local key — {escape(primary_label)}</option>']
 for key in keys:
 	label = key['label'] or key['fingerprint']
 	options.append(f'<option value="{escape(key["fingerprint"])}">{escape(label)} · {key["fingerprint"][-16:]}</option>')
@@ -63,13 +63,14 @@ document.querySelector('#back').addEventListener('click', () => {
 		html = html.replace('src="../public/lucide/refresh-cw.svg" alt=""><span>Checking OpenPGP client…</span>',
 			f'src="../public/lucide/circle-check.svg" alt=""><span>{escape(ring["gpgVersion"])} connected · {len(keys)} secret keys</span>')
 		html = html.replace('<p id="client-command" class="detail"></p>',
-			'<p id="client-command" class="detail">Check the installed GnuPG client with: gpg --version and gpg --list-secret-keys</p>')
+			'<p id="client-command" class="detail">Check local applications using Refresh applications in the installed extension.</p>')
 		html = html.replace('<p id="identity-detail" class="detail"></p>',
 			f'<p id="identity-detail" class="detail">Fingerprint: {ring["defaultFingerprint"]}</p>')
-		servers = ['https://keys.openpgp.org', 'hkps://keyserver.ubuntu.com', 'hkps://pgp.surfnet.nl', 'hkps://pgp.mailbox.org']
+		catalog = json.loads((root / 'lib/key-servers.json').read_text())
+		servers = [s['url'] + (' (v6)' if s.get('v6') else '') for s in catalog]
 		rows = ''.join(f'<div class="item"><div class="item-main">{escape(server)}</div><div class="item-actions"><button><img class="icon" src="../public/lucide/arrow-up.svg" alt=""></button><button><img class="icon" src="../public/lucide/arrow-down.svg" alt=""></button><button><img class="icon" src="../public/lucide/trash-2.svg" alt=""></button></div></div>' for server in servers)
 		html = html.replace('<div id="servers" class="list"></div>', f'<div id="servers" class="list">{rows}</div>')
-	html = html.replace('<p id="status" role="status"></p>', '<p id="status" role="status">Visual preview using local GnuPG key labels. Buttons are inactive here.</p>')
+	html = html.replace('<p id="status" role="status"></p>', '<p id="status" role="status">Visual preview using local key labels. Buttons are inactive here.</p>')
 	if page == 'popup':
 		html = html.replace('</body>', preview_navigation + '</body>')
 	(out / f'{page}.html').write_text(html)

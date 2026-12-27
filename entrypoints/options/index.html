@@ -18,17 +18,43 @@
 			<div class="utility-content">
 				<p id="connection-state" class="connection-state" role="status"><img class="icon" src="/lucide/refresh-cw.svg" alt="" /><span>Checking OpenPGP client…</span></p>
 				<div id="setup" class="setup">
-					<p class="detail">You can use the extension in multiple desktop browsers. They share the local GnuPG keyring; extension settings stay in each browser. Register the host using each browser's Extension ID.</p>
-					<label for="install-browser">Install for</label><select id="install-browser"><option value="chrome">Chrome</option><option value="chromium">Chromium</option><option value="edge">Edge</option><option value="firefox">Firefox</option></select>
+					<p class="detail">You can use the extension in multiple desktop browsers. Each browser keeps its own settings and can use the same local keys. <span id="install-method"></span></p>
+					<label for="install-browser">Install for</label><select id="install-browser"><option value="auto">All detected browsers</option><option value="chrome">Chrome</option><option value="chromium">Chromium</option><option value="edge">Edge</option><option value="brave">Brave</option><option value="vivaldi">Vivaldi</option><option value="opera">Opera</option><option value="firefox">Firefox</option></select>
 					<p id="install-browser-note" class="detail" hidden>Open Onion Email Settings in the selected browser to copy its installation command.</p>
 					<p id="command-instruction">Paste into Terminal:</p>
 					<div class="command-row"><textarea id="setup-command" aria-label="Native host installation command" rows="6" readonly spellcheck="false"></textarea><button id="copy-setup-command" type="button">Copy command<img class="icon" src="/lucide/copy.svg" alt="" /></button></div>
 				</div>
 			</div>
 		</details>
+		<section aria-labelledby="provider-heading">
+			<div class="section-heading"><img class="icon" src="/lucide/shield-check.svg" alt="" /><h2 id="provider-heading">OpenPGP applications</h2></div>
+			<p>Automatic chooses an enabled application that can use your keys. Choose a favorite when you have more than one.</p>
+			<label for="provider">Preferred application</label>
+			<div class="field-row">
+				<select id="provider"><option value="auto">Automatic</option></select>
+				<button type="button" id="scan">Refresh applications</button>
+			</div>
+			<label class="option-check"><input id="only-provider" type="checkbox" disabled>Use only this application</label>
+			<div id="provider-list" aria-live="polite"></div>
+			<details class="provider-policy">
+				<summary>Outgoing security rules</summary>
+				<p>Legacy mail can still be decrypted with enabled applications. These rules apply when signing and encrypting new messages.</p>
+				<div class="policy-fields">
+					<label>Key format<select id="format"><option value="auto">Automatic</option><option value="v4">Legacy v4 only</option><option value="v5">LibrePGP v5 only</option><option value="v6">OpenPGP v6 only</option></select></label>
+					<label>Encryption<select id="encryption"></select></label>
+					<label>Signatures<select id="signatures"></select></label>
+				</div>
+				<label class="option-check"><input id="hardware" type="checkbox">Require a hardware-backed local key</label>
+			</details>
+			<details class="provider-policy" id="diagnostics">
+				<summary>Connection diagnostics</summary>
+				<pre id="diagnostic-text"></pre>
+				<button id="copy-diagnostics" type="button" disabled>Copy sanitized report</button>
+			</details>
+		</section>
 		<section aria-labelledby="identity-heading">
 			<div class="section-heading"><img class="icon" src="/lucide/key-round.svg" alt="" /><h2 id="identity-heading">Your identity</h2></div>
-			<p>The primary GnuPG key is used by default. Choose another identity here if you prefer.</p>
+			<p>Choose your preferred local signing and encryption key. Save your changes to refresh the identities available in your chosen application.</p>
 			<label for="identity">Default local key</label>
 			<div class="field-row">
 				<select id="identity" disabled><option>Connect a local client to load keys</option></select>
@@ -45,8 +71,9 @@
 		</section>
 		<section aria-labelledby="servers-heading">
 			<div class="section-heading"><img class="icon" src="/lucide/shield-check.svg" alt="" /><h2 id="servers-heading">Key servers</h2></div>
-			<p>Searches use this order. HTTPS and HKPS servers are supported; failed lookups continue to the next server.</p>
+			<p>Searches follow this order and can reveal the recipient address to each server queried. The (v6) label indicates support for OpenPGP v6 certificates.</p>
 			<div id="servers" class="list"></div>
+			<button id="default-servers" type="button">Put default servers first</button>
 			<label for="new-server">Add a key server</label>
 			<div class="field-row"><input id="new-server" type="text" inputmode="url" placeholder="hkps://keyserver.example.org" /><button id="add-server" type="button">Add<img class="icon" src="/lucide/plus.svg" alt="" /></button></div>
 		</section>
@@ -67,7 +94,7 @@
 		<div id="utility-panels" class="utility-panels">
 			<details class="utility-panel">
 				<summary><span>Encryption client</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
-				<div class="utility-content"><p>GnuPG encrypts in RFC 4880 compatibility mode for OpenPGP clients that support that format. Your secret keys stay in the local GnuPG keyring.</p><p class="detail">Check the installed client with: <code>gpg --version</code> and <code>gpg --list-secret-keys</code>.</p></div>
+				<div class="utility-content"><p>Your secret keys stay in their local application. Review supported key formats and algorithms under OpenPGP applications.</p><p class="detail">To check registration, run <code>python3 scripts/setup-native.py --doctor</code> from the extension project.</p></div>
 			</details>
 			<details class="utility-panel">
 				<summary><span>Info</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>

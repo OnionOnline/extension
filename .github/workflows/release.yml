@@ -14,6 +14,8 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-latest
+    env:
+      WXT_NATIVE_RELEASE: ${{ github.event.release.tag_name }}
     permissions:
       contents: write
     steps:

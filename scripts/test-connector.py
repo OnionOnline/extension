@@ -27,7 +27,7 @@ def run_script(system, browser):
 		"import { nativeSetupCommand } from './lib/native-setup.ts'; "
 		"console.log(nativeSetupCommand(...process.argv.slice(1)));",
 		platform_id, browser, install.CHROME_ID,
-	], text=True)
+	], text=True, timeout=30)
 	shell = ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command'] if system == 'Windows' else [
 		'/bin/zsh' if system == 'Darwin' else '/bin/sh', '-c',
 	]
@@ -67,7 +67,9 @@ def test_connector():
 				manifest = install.manifest(browser, system)
 				host = Path(install.read(manifest)['path'])
 				assert host.is_relative_to(home) and install.valid(browser, system, host, install.CHROME_ID)
-				assert (host.parent / ('onion-rpgp' + suffix)).is_file()
+				helper = host.parent / ('onion-rpgp' + suffix)
+				built = root / 'native/rpgp/target/release' / helper.name
+				assert helper.read_bytes() == built.read_bytes(), 'Installed rPGP helper differs from the tested build'
 				assert (host.parent / 'THIRD_PARTY_NOTICES.txt').stat().st_size
 				caller = [f'chrome-extension://{install.CHROME_ID}/'] if browser == 'chrome' else [
 					str(manifest), install.FIREFOX_ID,

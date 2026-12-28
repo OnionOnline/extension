@@ -8,14 +8,17 @@ import test from 'node:test';
 import { nativeSetupCommand } from '../lib/native-setup.ts';
 
 const id = 'pbjpjkbpnblpmknhjdejbphnkmfngnfg';
-const tag = '0.1.5';
+const tag = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const prefix = 'https://github.com/OnionOnline/extension/releases/download/' + tag + '/onion-native-';
 const windows = process.platform === 'win32';
+const timeout = 30_000;
+
 function connectorArchive(dir, name) {
 	// Use a harmless host fixture and the real tar and SHA-256 tools from the OS.
 	const host = windows ? '@echo off\r\necho %*\r\nexit /b %CODE%\r\n' : '#!/bin/sh\necho "$*"\nexit "$CODE"\n';
 	writeFileSync(join(dir, name), host, { mode: 0o755 });
 	return execFileSync(windows ? 'tar.exe' : 'tar', ['-czf', '-', '-C', dir, name], {
+		timeout,
 		env: { ...process.env, COPYFILE_DISABLE: '1' },
 	});
 }
@@ -71,7 +74,8 @@ test('POSIX commands select and verify the download, propagate errors and always
 				const env = { ...process.env, PATH: dir + ':' + process.env.PATH, TMPDIR: dir, CODE: code,
 					CPU: code === 'unsupported' ? 'i386' : cpu, PAYLOAD: join(dir, 'payload') };
 				const shell = platform === 'macos' && existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/sh';
-				const result = spawnSync(shell, ['-c', command], { env, encoding: 'utf8' });
+				const result = spawnSync(shell, ['-c', command], { env, encoding: 'utf8', timeout });
+				assert.ifError(result.error);
 				assert.equal(result.status, Number(code) || (code === '0' ? 0 : 1), result.stderr);
 				assert.equal(result.stdout.includes(prefix + target + '.tar.gz\n'), code !== 'unsupported');
 				assert.equal(result.stdout.includes('--register --browser auto --extension-id ' + id), code === '0' || code === '7');
@@ -83,7 +87,7 @@ test('POSIX commands select and verify the download, propagate errors and always
 });
 
 const shell = windows ? 'powershell.exe' : 'pwsh';
-const hasPowerShell = windows || !spawnSync(shell, ['-NoProfile', '-Command', 'exit']).error;
+const hasPowerShell = windows || spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], { timeout }).error?.code !== 'ENOENT';
 test('PowerShell checks x64 and ARM64 downloads, rejects corruption and removes staging files', { skip: !hasPowerShell }, () => {
 	const dir = mkdtempSync(join(tmpdir(), 'onion powershell '));
 	try {
@@ -107,7 +111,8 @@ test('PowerShell checks x64 and ARM64 downloads, rejects corruption and removes 
 			const env = { ...process.env, PROCESSOR_ARCHITEW6432: '', PROCESSOR_ARCHITECTURE: cpu,
 				RECORD: join(dir, 'path'), PAYLOAD: join(dir, 'payload'), CODE: code };
 			writeFileSync(env.PAYLOAD, code === 'corrupt' ? payload + 'changed' : payload, { mode: 0o755 });
-			const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8' });
+			const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8', timeout });
+			assert.ifError(result.error);
 			assert.equal(result.status === 0, code === '0', result.stderr);
 			assert.ok(result.stdout.includes(prefix + target + '.tar.gz'), result.stdout);
 			assert.equal(result.stdout.includes('--register --browser firefox'), code === '0' || code === '7');

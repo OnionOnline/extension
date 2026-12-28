@@ -22,4 +22,4 @@ Configure these repository variables and secrets before publishing a full releas
 
 The Firefox add-on ID is `extension@onion.email`. The workflow uploads the tagged source archive for Mozilla review. Its `.env.production` includes the release tag (`WXT_NATIVE_RELEASE`) and the JSON object of six connector archive SHA-256 digests (`WXT_NATIVE_SHA256`). Use the same values to reproduce a store build. Published connector archives must stay byte-for-byte identical for that tag. Use a new patch version to change them.
 
-To test the copied scripts locally, build `native/rpgp` in release mode, install PyInstaller 6.22.3 in a Python 3.13 environment, then run `python scripts/package-native.py` and `python scripts/test-connector.py` from the project root. Use a disposable Windows account for the registration test.
+To test the copied scripts locally, run the [required GnuPG and rPGP checks](docs/native-host.md#required-engine-tests), install PyInstaller 6.22.3 in a Python 3.13 environment, then run `python scripts/package-native.py` and `python scripts/test-connector.py` from the project root. Use a disposable Windows account for the registration test.

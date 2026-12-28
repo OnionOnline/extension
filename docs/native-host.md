@@ -164,3 +164,16 @@ Only approved program names are probed. Keep applications and their parent direc
 Version 2 preserves the length-prefixed native messaging framing, origin check, local pairing and prior action names. Use `getCapabilities`, `listProviders`, `refreshProviders`, `listKeyDatabases`, `listKeys`, `listSecretKeys`, `getKeyInfo`, `detectKeyVersion`, `detectMessageAlgorithms`, `checkRecipientCompatibility` and `getDiagnostics` for discovery. The optional `providerId` pins an operation. Older hosts cannot enforce the new policies, so the extension refuses nondefault rules until upgraded.
 
 Run `npm run typecheck`, `npm test`, `npm run test:native`, `npm run build` and `npm run build:firefox -- --mv3`. Conditional tests use temporary stores and skip unavailable tools. For the Rust helper use `cargo clippy --locked --all-targets -- -D warnings` in `native/rpgp`. The pinned rPGP crate is MIT or Apache-2.0. Preserve applicable third-party license notices when packaging helper binaries.
+
+### Required engine tests
+
+To reproduce the native release checks, install Rust, Python 3.13, `gpg` and `gpgconf`. Run both commands from the repository root before packaging. Use `python` on Windows if that is the Python 3.13 executable.
+
+```sh
+cargo build --locked --release --manifest-path native/rpgp/Cargo.toml --bin onion-rpgp --example test_key
+python3 scripts/test-native-engines.py
+```
+
+Each runner must pass GnuPG signing and encryption tests and an rPGP v6 round trip. Windows also requires the LibrePGP v5 test with the pinned GnuPG build. Missing or skipped required tests fail the job. The separate Sequoia interoperability and RNP tests run when the tools are available.
+
+The test generator creates a fresh protected ML-DSA-87/Ed448 and ML-KEM-1024/X448 key for each run. The helper imports it into a temporary profile. The generator stays out of the connector archive. The installation tests compare the installed rPGP executable byte for byte with the tested build.

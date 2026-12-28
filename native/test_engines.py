@@ -1,6 +1,7 @@
 """Conditional real CLI round trips. No provider is downloaded by the tests."""
 
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +14,10 @@ from engines import GnuPG, PassphraseRequired
 from other_engines import RNP, RPGP, Sequoia
 from pgp_packets import Error, message_info
 
-HELPER = Path(__file__).parent / 'rpgp/target/release' / ('onion-rpgp.exe' if os.name == 'nt' else 'onion-rpgp')
+RELEASE = Path(__file__).resolve().parent / 'rpgp/target/release'
+SUFFIX = '.exe' if os.name == 'nt' else ''
+HELPER = RELEASE / ('onion-rpgp' + SUFFIX)
+TEST_KEY = RELEASE / 'examples' / ('test_key' + SUFFIX)
 
 
 class EngineTests(unittest.TestCase):
@@ -23,6 +27,7 @@ class EngineTests(unittest.TestCase):
 			patch.dict(
 				os.environ,
 				HOME=str(self.root),
+				USERPROFILE=str(self.root),
 				GNUPGHOME=str(self.root / 'gnupg'),
 				XDG_DATA_HOME=str(self.root / 'data'),
 				XDG_CONFIG_HOME=str(self.root / 'config'),
@@ -198,11 +203,25 @@ class EngineTests(unittest.TestCase):
 		with self.assertRaises(subprocess.CalledProcessError):
 			self.run_cli([HELPER, '--import-secret'], b'not a key')
 
+	@unittest.skipUnless(HELPER.is_file() and TEST_KEY.is_file(), 'Build onion-rpgp and the test_key example')
+	def test_rpgp_v6(self):
+		# Rust reads USERPROFILE on Windows and HOME on Unix. Keep imports in this test's store.
+		home = self.root / '.onion-email/rpgp'
+		password = secrets.token_hex(16)
+		raw = self.run_cli([TEST_KEY], password.encode())
+		self.run_cli([HELPER, '--import-secret'], raw)
+		self.assertEqual(len(list(home.glob('*.secret'))), 1)
+		provider = RPGP(HELPER, home, 'rPGP').probe()
+		self.cycle(provider, 6, True, True, password)
+		identity = provider.inventory()[0]['fingerprint']
+		with self.assertRaises(PassphraseRequired):
+			provider.operate('sign', b'trial', identity, [], {}, 'wrong-password')
+
 	@unittest.skipUnless(
-		HELPER.exists() and shutil.which('sq') and os.name != 'nt',
-		'Requires isolated Unix HOME, sq and built helper',
+		HELPER.is_file() and shutil.which('sq'),
+		'Sequoia interoperability requires sq and the built helper',
 	)
-	def test_protected_rpgp(self):
+	def test_rpgp_sequoia_interop(self):
 		sq = shutil.which('sq')
 		if b'mldsa87-ed448' not in self.run_cli([sq, 'key', 'generate', '--help']):
 			self.skipTest('Requires a Modern PQ fixture generator')

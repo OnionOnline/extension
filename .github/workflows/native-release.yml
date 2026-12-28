@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: native-connectors-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 jobs:
   native:
     strategy:
@@ -19,40 +23,50 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Build the isolated helper
+      - name: Build the rPGP helper and disposable key generator
         working-directory: native/rpgp
         run: |
           cargo fmt --check -- --config hard_tabs=true
           cargo clippy --locked --all-targets -- -D warnings
-          cargo build --locked --release
-      - name: Use native Windows GnuPG for disposable keyrings
+          cargo build --locked --release --bin onion-rpgp --example test_key
+      - name: Extract native Windows GnuPG for disposable keyrings
         if: runner.os == 'Windows'
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $file = Join-Path $env:RUNNER_TEMP 'gnupg.exe'
           $target = Join-Path $env:RUNNER_TEMP 'GnuPG'
+          Write-Host 'Downloading and verifying GnuPG 2.5.24'
           Invoke-WebRequest 'https://www.gnupg.org/ftp/gcrypt/binary/gnupg-w32-2.5.24_20260923.exe' -OutFile $file
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne 'ea6f9dee2cccd83287432625b8b399173805add81d27067fcaf019c0c4da1ad8') {
             throw 'GnuPG installer checksum mismatch'
           }
-          $process = Start-Process $file -ArgumentList "/S /D=$target" -Wait -PassThru
-          if ($process.ExitCode) { throw "GnuPG installer failed ($($process.ExitCode))" }
+          # The installer can hang with /S. Extract directly and let each test set GNUPGHOME.
+          Write-Host 'Extracting GnuPG with 7-Zip'
+          7z.exe x -y "-o$target" $file bin lib share
+          if ($LASTEXITCODE -ne 0) { throw "GnuPG extraction failed ($LASTEXITCODE)" }
           $bin = Join-Path $target 'bin'
-          & "$bin/gpg.exe" --version
-          & "$bin/gpgconf.exe" --version
+          foreach ($tool in 'gpg.exe', 'gpgconf.exe') {
+            & (Join-Path $bin $tool) --version
+            if ($LASTEXITCODE -ne 0) { throw "$tool failed ($LASTEXITCODE)" }
+          }
           $bin >> $env:GITHUB_PATH
-      - name: Test discovery, framing, policy and available engines
-        run: python -m unittest discover -s native -p "test_*.py" -v
+      - name: Test the connector and require rPGP and GnuPG round trips
+        timeout-minutes: 10
+        run: python scripts/test-native-engines.py
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm run test:native-setup
+        timeout-minutes: 5
       - name: Package the connector and run the actual Settings scripts
+        timeout-minutes: 10
         run: |
           python -m pip install pyinstaller==6.22.3
           python scripts/package-native.py
@@ -71,6 +85,7 @@ jobs:
     outputs:
       checksums: ${{ steps.verify.outputs.checksums }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write

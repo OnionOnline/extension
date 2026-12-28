@@ -31,6 +31,8 @@ def gpg(args, data=b''):
 @contextmanager
 def keyring():
 	with tempfile.TemporaryDirectory() as home:
+		# Missing passwords must fail immediately. Tests supplying a password select loopback explicitly.
+		Path(home, 'gpg.conf').write_text('pinentry-mode error\n', encoding='ascii')
 		try:
 			yield home
 		finally:

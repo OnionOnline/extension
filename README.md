@@ -77,6 +77,8 @@ See the [native connector guide](docs/native-host.md) for verified downloads, br
 
 ## Set up keys
 
+Starting with 0.1.6, choose **Settings → OpenPGP applications → Onion Email rPGP → Import key** to [import an exported key](docs/native-host.md#protected-rpgp-import) through the system file picker. If Settings offers **Open Connection**, rerun the connector setup script and restart the browser. The rPGP folder is created on the first successful import.
+
 For a desktop workflow, see [Install and use GpgFrontend](docs/native-host.md#use-gpgfrontend). The [key server guide](docs/native-host.md#key-servers) explains the v6 labels, search order and how to add the defaults to a customized list.
 
 1. Open **Settings → OpenPGP applications**. Choose Automatic, select a preferred application, or require only that application. Check the key database and supported versions. Save, then verify the fingerprint under **Your identity**. The outgoing format and algorithm rules can require v6, hybrid encryption and hybrid signatures.

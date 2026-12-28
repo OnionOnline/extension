@@ -99,8 +99,16 @@ button.primary:hover{background:#c92227}
 }
 #provider-list{overflow-wrap:anywhere;margin-top:12px}
 #provider-list>p{margin-top:8px;font-size:13px}
+#only-help{display:block;margin-top:2px}
+#provider-warning,#key-import-status{margin:10px 0 0;padding:10px 12px;border-left:3px solid #bc7830;border-radius:4px;background:#bc783010;color:inherit;font-size:13px;overflow-wrap:anywhere}
+#key-import-status{border-color:#46879d;background:#46879d10}
+.key-import{margin:8px 0 0 28px;padding-top:10px;border-top:1px solid #80808840;display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px}
+.key-import span{flex:1 1 270px}
+.key-import button{min-height:34px;padding:5px 12px}
+.key-import button:disabled{cursor:default}
 .provider-card{border:1px solid #e3e3e6;padding:12px 14px;border-radius:8px;margin:8px 0}
 .provider-card .option-check{margin:0;flex-wrap:wrap}
+.provider-card .option-check input{align-self:center}
 .provider-card small{margin-left:auto;color:#62626a;font-weight:500}
 .provider-card p,.provider-card details{font-size:13px;white-space:pre-line;margin:5px 0 0 28px;color:#565660}
 .provider-policy{margin-top:16px}
@@ -108,6 +116,12 @@ button.primary:hover{background:#c92227}
 .policy-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px}
 .policy-fields select{display:block;width:100%;margin-top:5px}
 #diagnostic-text{overflow:auto;max-height:300px;background:#f6f6f7;border-radius:6px;padding:10px}
+@media(max-width:520px){
+	.provider-card .option-check{display:grid;grid-template-columns:17px minmax(0,1fr);row-gap:2px}
+	.provider-card .option-check small{grid-column:2;margin-left:0}
+	.key-import,.provider-card p,.provider-card details{margin-left:0}
+	.key-import button{width:100%}
+}
 @media(prefers-color-scheme:dark){
 	.provider-card{border-color:#44444c}
 	.provider-card small,.provider-card p,.provider-card details{color:#c3c4cf}

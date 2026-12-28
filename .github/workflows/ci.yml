@@ -19,10 +19,7 @@ jobs:
         with:
           node-version: 24
       - run: npm install --no-package-lock
-      - run: npm run typecheck
-      - run: npm test
+      - run: npm run check:extension
         timeout-minutes: 5
-      - run: npm run test:native
-        timeout-minutes: 10
       - run: npm run build
       - run: npm run build:firefox -- --mv3

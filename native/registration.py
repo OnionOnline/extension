@@ -127,6 +127,8 @@ def main(argv, build_host):
 		if not args.dry_run:
 			info = p.info()
 			state = 'store readable' if info['available'] else info['error']
+			if p.engine == 'rpgp' and info['available'] and not info['keyCount']:
+				state = 'No keys imported yet'
 		print(
 			p.name,
 			p.version,

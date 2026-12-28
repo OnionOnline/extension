@@ -115,8 +115,15 @@ function identityOptions(select: HTMLSelectElement, current: string): void {
 
 function updateIdentityDetail(): void {
 	const fingerprint = identitySelect.value || keyring?.defaultFingerprint || '';
+	const key = keyring?.identities.find(item => item.fingerprint === fingerprint);
+	if (key?.version && key.pqEncryption !== undefined && key.pqSignatures !== undefined) {
+		const pq = key.pqEncryption && key.pqSignatures ? 'PQ encryption and signatures'
+			: key.pqEncryption ? 'PQ encryption only' : key.pqSignatures ? 'PQ signatures only' : 'No PQ support';
+		identityDetail.textContent = `v${key.version} · ${pq} · Fingerprint ${fingerprint}`;
+		return;
+	}
 	identityDetail.textContent = fingerprint
-		? keyring?.identities.some(item => item.fingerprint === fingerprint)
+		? key
 			? 'Fingerprint ' + fingerprint
 			: 'Your saved identity is unavailable. Select a key from the enabled applications and save again.'
 		: keyring?.identities.length ? 'Choose a key compatible with your outgoing rules.' : 'No local secret keys found.';
@@ -256,10 +263,10 @@ function showConnectionFailure(error: unknown, message = 'OpenPGP unavailable. C
 	connection.hidden = false;
 }
 
-async function refresh(): Promise<void> {
+async function refresh(selected = preferences.defaultIdentity): Promise<void> {
 	try {
 		keyring = await send<Keyring>({ type: 'keyring' });
-		identityOptions(identitySelect, preferences.defaultIdentity);
+		identityOptions(identitySelect, selected);
 		updateIdentityDetail();
 		connection.classList.remove('unavailable');
 		connectionSummary.textContent = 'Connected';
@@ -284,7 +291,7 @@ async function init(): Promise<void> {
 		installBrowser.value = 'auto';
 		renderSetupCommand();
 		preferences = await send<Preferences>({ type: 'preferences' });
-		initProviders(preferences.providers, report);
+		initProviders(preferences.providers, report, rescan);
 		await scanProviders(true).catch(report);
 		document.querySelector<HTMLInputElement>('#auto-decrypt')!.checked = preferences.autoDecrypt;
 		document.querySelector<HTMLInputElement>('#encrypt-only-onion')!.checked = preferences.showEncryptOnlyForOnion;
@@ -318,8 +325,9 @@ document.querySelector('#check-rotations')!.addEventListener('click', async () =
 });
 identitySelect.addEventListener('change', updateIdentityDetail);
 async function rescan() {
+	const selected = identitySelect.disabled ? preferences.defaultIdentity : identitySelect.value;
 	await scanProviders(true);
-	await refresh();
+	await refresh(selected);
 }
 document.querySelector('#scan')!.addEventListener('click', () => { rescan().catch(report); });
 document.querySelector('#refresh')!.addEventListener('click', () => { rescan().catch(report); });

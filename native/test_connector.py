@@ -20,6 +20,7 @@ import discovery
 import engines
 import install
 import registration
+from other_engines import RPGP
 from pgp_packets import (
 	MAX_FRAME,
 	Error,
@@ -71,6 +72,39 @@ def call(providers, action, **values):
 
 
 class ConnectorTests(unittest.TestCase):
+	def test_picker_requires_enabled_rpgp_and_refuses_browser_input(self):
+		p = RPGP('/local/onion-rpgp', None, 'rPGP')
+		p.id = p.database = 'rpgp-01'
+		p.version = '0.1.1'
+		p._cache = []
+		other = Stub('gnupg-01')
+		with patch.object(p, 'command') as pick:
+			def request(**fields):
+				return call([p, other], 'importRpgpKey', **{'targetProvider': p.id, **fields})
+
+			with self.assertRaisesRegex(Error, 'Update'):
+				request()
+			p.operations = [*p.operations, 'importRpgpKey']
+			for fields in (
+				{'providerId': other.id}, {'disabledProviders': [p.id]}, {'targetProvider': other.id},
+				{'targetProvider': ''}, {'path': 'secret.asc'}, {'data': 'key'}, {'armor': 'secret'},
+				{'confirm': True}, {'passphrase': 'secret'}, {'args': []},
+			):
+				with self.assertRaises(Error):
+					request(**fields)
+			pick.assert_not_called()
+			pick.return_value = b'{"status":"cancelled"}'
+			self.assertEqual(request(), {'status': 'cancelled'})
+			self.assertEqual(p._cache, [])
+			pick.assert_called_once_with(['--import-key'], timeout=90)
+			pick.return_value = b'{"error":"unprotected"}'
+			with self.assertRaisesRegex(Error, 'passphrase'):
+				request()
+			imported = {'status': 'imported', 'fingerprint': 'AB' * 32, 'version': 6, 'kind': 'secret'}
+			pick.return_value = json.dumps({**imported, 'path': '/private', 'secret': 'omit'}).encode()
+			self.assertEqual(request(providerId=p.id), imported)
+			self.assertIsNone(p._cache)
+
 	def test_packet_versions_are_not_fingerprint_guesses(self):
 		for version, size in [(4, 40), (5, 64), (6, 64)]:
 			body = packet(version, 1)

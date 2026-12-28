@@ -2,6 +2,8 @@
 
 import json
 import re
+import shutil
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -340,7 +342,34 @@ class RPGP(Provider):
 		self.algorithms = info['algorithms']
 		self.versions = info['versions']
 		self.pq_enc = self.pq_sign = info['pqc']
+		if info.get('keyPicker') is True:
+			# rfd uses Zenity for the final confirmation on Linux, even with a file portal.
+			if sys.platform.startswith('linux') and not shutil.which('zenity'):
+				self.details['needsZenity'] = True
+			else:
+				self.operations = [*Provider.operations, 'importRpgpKey']
 		return self
+
+	def import_from_picker(self):
+		reply = json.loads(self.command(['--import-key'], timeout=90))
+		require(isinstance(reply, dict))
+		if 'error' in reply:
+			messages = {
+				'read': 'Choose a readable OpenPGP key file up to 4 MiB.',
+				'invalid': 'Choose a valid OpenPGP v4 or v6 key export.',
+				'multiple': 'Export and select one OpenPGP key at a time.',
+				'unprotected': 'Protect the private key and all secret subkeys with a passphrase before exporting.',
+				'duplicate': 'This key is already in the rPGP store. No files were replaced.',
+				'store': 'Could not save this key. Check the rPGP folder permissions.',
+			}
+			raise Error('IMPORT_FAILED', messages.get(reply['error'], 'The rPGP import failed.'))
+		if reply.get('status') == 'cancelled':
+			return {'status': 'cancelled'}
+		require(reply.get('status') == 'imported' and reply.get('kind') in ('public', 'secret'))
+		fp = fingerprint(reply.get('fingerprint'))
+		require((reply.get('version'), len(fp)) in ((4, 40), (6, 64)))
+		self._cache = None
+		return {'status': 'imported', 'fingerprint': fp, 'kind': reply['kind'], 'version': reply['version']}
 
 	def list_keys(self):
 		result = []

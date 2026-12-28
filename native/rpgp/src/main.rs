@@ -1,4 +1,6 @@
-//! Isolated rPGP adapter. Only the local, interactive --import-secret command accepts a secret key.
+//! Isolated rPGP adapter. Secret imports stay in the local picker or --import-secret.
+mod picker;
+
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pgp::{
@@ -53,24 +55,49 @@ fn secret(raw: &[u8]) -> Result<SignedSecretKey> {
 	let key = SignedSecretKey::from_reader_single(raw)?.0;
 	key.verify_bindings()?;
 	ensure!(matches!(key.version(), KeyVersion::V4 | KeyVersion::V6));
-	ensure!(
-		key.primary_key.secret_params().is_encrypted()
-			&& key
-				.secret_subkeys
-				.iter()
-				.all(|s| s.key.secret_params().is_encrypted())
-	);
+	ensure!(protected(&key));
 	Ok(key)
 }
 
-fn save(dir: &Path, fingerprint: String, kind: &str, data: &[u8]) -> Result<()> {
-	fs::create_dir_all(dir)?;
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::PermissionsExt;
-		fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+fn protected(key: &SignedSecretKey) -> bool {
+	key.primary_key.secret_params().is_encrypted()
+		&& key
+			.secret_subkeys
+			.iter()
+			.all(|s| s.key.secret_params().is_encrypted())
+}
+
+#[cfg(unix)]
+fn prepare_store(dir: &Path) -> Result<()> {
+	use rustix::fs::{fchmod, fstat, mkdir, open, Mode, OFlags};
+	use rustix::{io::Errno, process::geteuid};
+
+	// Restrict the app directory before opening its child. Never chmod the user's home.
+	ensure!(dir.ends_with(".onion-email/rpgp"));
+	for path in [dir.parent().context("missing store parent")?, dir] {
+		match mkdir(path, Mode::RWXU) {
+			Ok(()) | Err(Errno::EXIST) => {}
+			Err(e) => return Err(e.into()),
+		}
+		let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+		let fd = open(path, flags, Mode::empty())?;
+		ensure!(fstat(&fd)?.st_uid == geteuid().as_raw());
+		fchmod(&fd, Mode::RWXU)?;
 	}
+	Ok(())
+}
+
+fn save(dir: &Path, fingerprint: String, kind: &str, data: &[u8]) -> Result<()> {
+	#[cfg(unix)]
+	prepare_store(dir)?;
+	#[cfg(not(unix))]
+	fs::create_dir_all(dir)?;
 	let mut file = tempfile::NamedTempFile::new_in(dir)?;
+	#[cfg(unix)]
+	rustix::fs::fchmod(
+		file.as_file(),
+		rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+	)?;
 	file.write_all(data)?;
 	file.as_file().sync_all()?;
 	file.persist_noclobber(dir.join(format!("{fingerprint}.{kind}")))?;
@@ -215,7 +242,7 @@ fn run(req: Value) -> Result<Value> {
 	let op = req["operation"].as_str().context("operation")?;
 	if op == "capabilities" {
 		return Ok(
-			json!({"name":"onion-rpgp","version":env!("CARGO_PKG_VERSION"),"versions":[4,6],"pqc":true,
+			json!({"name":"onion-rpgp","version":env!("CARGO_PKG_VERSION"),"versions":[4,6],"pqc":true,"keyPicker":true,
 			"algorithms":["RSA","Ed25519/X25519","Ed448/X448","ML-DSA-65/Ed25519","ML-DSA-87/Ed448","ML-KEM-768/X25519","ML-KEM-1024/X448","SLH-DSA"]}),
 		);
 	}
@@ -370,6 +397,10 @@ fn import_secret() -> Result<()> {
 
 fn main() {
 	std::panic::set_hook(Box::new(|_| {}));
+	if std::env::args().nth(1).as_deref() == Some("--import-key") {
+		println!("{}", picker::open());
+		return;
+	}
 	if std::env::args().nth(1).as_deref() == Some("--import-secret") {
 		if import_secret().is_err() {
 			eprintln!("Import refused. Supply one protected OpenPGP key with a new fingerprint.");
@@ -391,4 +422,56 @@ fn main() {
 		Err(_) => json!({"error":"OPERATION_FAILED"}),
 	};
 	println!("{response}");
+}
+
+#[cfg(all(unix, test))]
+mod permission_tests {
+	use super::*;
+	use std::os::unix::fs::{symlink, PermissionsExt};
+
+	fn mode(path: &Path) -> u32 {
+		path.metadata().unwrap().permissions().mode() & 0o7777
+	}
+
+	#[test]
+	fn new_and_existing_stores_are_private() -> Result<()> {
+		let home = tempfile::tempdir()?;
+		let parent = home.path().join(".onion-email");
+		let dir = parent.join("rpgp");
+		let original = mode(home.path());
+		for kind in ["public", "secret"] {
+			save(&dir, "fixture".into(), kind, b"test")?;
+			assert_eq!(mode(home.path()), original);
+			assert_eq!(mode(&parent), 0o700);
+			assert_eq!(mode(&dir), 0o700);
+			assert_eq!(mode(&dir.join(format!("fixture.{kind}"))), 0o600);
+			if kind == "public" {
+				fs::set_permissions(&parent, fs::Permissions::from_mode(0o755))?;
+				fs::set_permissions(&dir, fs::Permissions::from_mode(0o755))?;
+			}
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn never_follow_store_symlinks() -> Result<()> {
+		for link_parent in [true, false] {
+			let home = tempfile::tempdir()?;
+			let parent = home.path().join(".onion-email");
+			let dir = parent.join("rpgp");
+			let other = home.path().join("other");
+			fs::create_dir(&other)?;
+			fs::set_permissions(&other, fs::Permissions::from_mode(0o755))?;
+			if link_parent {
+				symlink(&other, &parent)?;
+			} else {
+				fs::create_dir(&parent)?;
+				symlink(&other, &dir)?;
+			}
+			assert!(save(&dir, "fixture".into(), "secret", b"test").is_err());
+			assert_eq!(mode(&other), 0o755);
+			assert!(other.read_dir()?.next().is_none());
+		}
+		Ok(())
+	}
 }

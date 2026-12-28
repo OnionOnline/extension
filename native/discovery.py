@@ -218,7 +218,7 @@ def discover(config=None):
 			home = home or Path.home() / '.rnp'
 		if family is RPGP:
 			home = Path.home() / '.onion-email' / 'rpgp'
-		label = {GnuPG: 'GnuPG', Sequoia: 'Sequoia sq', RNP: 'RNP', RPGP: 'rPGP · imported keys'}[family]
+		label = {GnuPG: 'GnuPG', Sequoia: 'Sequoia sq', RNP: 'RNP', RPGP: 'Onion Email rPGP'}[family]
 		if family is GnuPG:
 			if 'macgpg' in str(file).lower():
 				label = 'MacGPG / GPG Suite'
@@ -276,7 +276,7 @@ def discover(config=None):
 			{
 				'name': 'GpgFrontend / rPGP',
 				'available': False,
-				'reason': 'No supported direct API. Use a separate rPGP import.',
+				'reason': 'GpgFrontend manages its own rPGP database. Import an exported key to use a separate copy in Onion Email.',
 			}
 		)
 		for p in providers:

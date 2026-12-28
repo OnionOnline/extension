@@ -15,9 +15,19 @@ export interface ProviderReport {
 		id: string; name: string; engine: string; version: string; database: string;
 		location: string; executable: string; available: boolean; error?: string;
 		keyCount: number; secretCount: number; keyVersions: number[]; algorithms: string[];
-		pqEncryption: boolean; pqSignatures: boolean; hardware: boolean; operations: string[];
+		pqEncryption: boolean; pqSignatures: boolean; hardware: boolean; operations: string[]; needsZenity?: boolean;
 	}[];
 	unavailable: { name: string; reason: string }[];
+}
+
+export type KeyImportResult = { status: 'cancelled' } | {
+	status: 'imported'; fingerprint: string; version: 4 | 6; kind: 'public' | 'secret';
+};
+
+export function providerCount(p: ProviderReport['providers'][number]): string {
+	if (!p.available) return 'Unavailable · check key database';
+	if (p.engine === 'rpgp' && p.keyCount === 0) return 'No keys imported yet';
+	return p.keyCount + (p.keyCount === 1 ? ' key · ' : ' keys · ') + p.secretCount + ' private';
 }
 
 export function providerSettings(value?: ProviderSettings): ProviderSettings {

@@ -41,20 +41,29 @@ def notices():
 			cwd=root / 'native/rpgp',
 		)
 	)
+	objc2 = []
 	for package in crates['packages']:
 		if not package['source']:
 			continue
+		# These crates reference the workspace MIT license but ship without its text.
+		if package['repository'] == 'https://github.com/madsmtm/objc2' and 'MIT' in package['license'].split(' OR '):
+			objc2.append(package['name'] + ' ' + package['version'])
+			continue
 		yield package['name'] + ' ' + package['version'] + ' · ' + str(package['license'])
 		directory = Path(package['manifest_path']).parent
+		root_licenses = [path for path in directory.iterdir() if path.name.upper().startswith('LICENSE')]
 		licenses = [
 			file
-			for file in sorted([*directory.glob('LICENSE*'), *directory.glob('LICENSES/*')])
+			for file in sorted([*root_licenses, *directory.glob('LICENSES/*')])
 			if file.is_file()
 		]
 		if not licenses:
 			raise ValueError('Missing third-party license for ' + package['name'])
 		for file in licenses:
 			yield file.read_text(encoding='utf-8', errors='replace')
+	if objc2:
+		yield ', '.join(objc2) + ' · MIT'
+		yield (root / 'native/rpgp/objc2-LICENSE.txt').read_text(encoding='utf-8')
 
 
 def build_host():

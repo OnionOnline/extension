@@ -116,15 +116,27 @@ Settings preserves customized lists. Choose **Put default servers first** and sa
 
 ## Protected rPGP import
 
-This optional helper maintains its own `~/.onion-email/rpgp` store. Use it only when you intend to create a separate local copy and already have a passphrase-protected backup from a trusted source. Check the fingerprint independently and review the backup and revocation plan. Never paste the secret into webmail, the extension or a command argument.
+**No keys imported yet** is normal on a new installation. Onion Email creates `~/.onion-email/rpgp` when you first save a key. GpgFrontend has a separate database. Changes and revocations do not sync between the two stores.
 
-On macOS, with a release containing the helper, run
+On macOS and Linux, each save sets both `~/.onion-email` and its `rpgp` folder to `0700` and writes new key files with mode `0600`. The helper refuses symbolic links and directories owned by another user at either level. Windows uses the folder permissions inherited from your user profile.
+
+1. Use Onion Email 0.1.6 or later with the matching native connector. If you see **Open Connection**, run the updated setup script and restart the browser. Linux uses Zenity for confirmation. The terminal option below also works without a desktop dialog.
+2. Open **Settings → OpenPGP applications → Onion Email rPGP**. Enable it and save settings. If you have restricted operations to another application, clear **Use only this application** first.
+3. Click **Import key**. In the system picker, choose a single exported OpenPGP v4 or v6 public certificate or a private backup protected by a passphrase. Use an armored or binary file up to 4 MiB. All private subkeys must also be protected. Leave the original application's database in place.
+4. Compare the full fingerprint in the confirmation window with a trusted copy. Confirm to save a separate local copy, or cancel to leave the store unchanged. Existing files are never replaced.
+5. The key counts refresh automatically. For a private key, check the selected fingerprint and capabilities under **Your identity**, then save your preferred identity. A public certificate alone cannot sign or decrypt. The capabilities listed under each application describe the application, while **Your identity** describes the selected key.
+
+The helper opens the file locally. Its path, contents and passphrase stay out of the import request and response. Never paste a private key into webmail, the extension or a command argument.
+
+### Terminal alternative
+
+On macOS, import a protected private backup with the installed helper.
 
 ```bash
 "$HOME/Library/Application Support/OnionEmail/NativeHost/onion-rpgp" --import-secret < protected-backup.asc
 ```
 
-Use the equivalent host directory on Linux. For Windows use Command Prompt input redirection with `onion-rpgp.exe`. The helper checks key bindings and secret packet protection and refuses to overwrite an existing secret. Refresh applications and check the fingerprint. The copy is independent of the original application. Changes and revocations do not synchronize automatically. Only public-key exports are available through native messaging.
+Use the equivalent host directory on Linux. For Windows use Command Prompt input redirection with `onion-rpgp.exe`. Click **Refresh applications** and check the fingerprint after a terminal import. Only public-key exports are available through native messaging.
 
 ## Local configuration
 
@@ -167,11 +179,13 @@ Run `npm run typecheck`, `npm test`, `npm run test:native`, `npm run build` and 
 
 ### Required engine tests
 
-To reproduce the native release checks, install Rust, Python 3.13, `gpg` and `gpgconf`. Run both commands from the repository root before packaging. Use `python` on Windows if that is the Python 3.13 executable.
+To reproduce the native release checks, install Rust, Node.js 24, Python 3.13, `gpg` and `gpgconf`. Run these commands from the repository root before packaging. Use `python` on Windows if that is the Python 3.13 executable. The Python command runs the full native suite and requires the engine checks to pass. It covers the tests in `npm run test:native`.
 
 ```sh
 cargo build --locked --release --manifest-path native/rpgp/Cargo.toml --bin onion-rpgp --example test_key
+cargo test --locked --release --manifest-path native/rpgp/Cargo.toml --bin onion-rpgp
 python3 scripts/test-native-engines.py
+npm run test:native-setup
 ```
 
 Each runner must pass GnuPG signing and encryption tests and an rPGP v6 round trip. Windows also requires the LibrePGP v5 test with the pinned GnuPG build. Missing or skipped required tests fail the job. The separate Sequoia interoperability and RNP tests run when the tools are available.

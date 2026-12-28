@@ -14,6 +14,7 @@ const NATIVE_CREDENTIAL_KEY = 'nativeCredential';
 let nativeCredentialPromise: Promise<string> | null = null;
 let nativePairing: Promise<void> | null = null;
 let nativeAuthenticated = false;
+let importingKey = false;
 const MAX_TEXT = 512 * 1024;
 const VIEWER_TTL = 5 * 60 * 1000;
 const COMPOSE_KEY_TTL = 15 * 60 * 1000;
@@ -524,6 +525,17 @@ async function dispatch(request: Request, senderUrl = '', senderTabId?: number, 
 	if (request.type === 'checkRotations') return runRotationScan(true);
 	if (request.type === 'resolveRotation') return resolveRotation(request.email, request.action);
 	if (request.type === 'providers') return native(request.refresh ? 'refreshProviders' : 'getCapabilities');
+	if (request.type === 'importRpgpKey') {
+		if (senderUrl.split(/[?#]/)[0] !== browser.runtime.getURL('/options.html') ||
+			typeof request.targetProvider !== 'string' || !/^rpgp-[a-z0-9-]{1,95}$/.test(request.targetProvider)) {
+			throw new Error('Choose an rPGP application in Onion Email Settings.');
+		}
+		if (importingKey) throw new Error('Finish the open key import first.');
+		importingKey = true;
+		try {
+			return await native('importRpgpKey', { targetProvider: request.targetProvider });
+		} finally { importingKey = false; }
+	}
 	if (request.type === 'providerDiagnostics') return native('getDiagnostics');
 	if (request.type === 'keyring') return native('keyring');
 	if (request.type === 'contentKeyring') {

@@ -17,11 +17,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      runners: ${{ steps.plan.outputs.runners }}
+      ids: ${{ steps.plan.outputs.ids }}
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Choose native builds and check for successful main runs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.event_name == 'release' && github.token || '' }}
+        run: node scripts/native-plan.mjs
+      - name: Check Rust formatting once before a native build
+        if: steps.plan.outputs.run == ''
+        working-directory: native/rpgp
+        run: cargo fmt --check -- --config hard_tabs=true
+      - name: Check extension when the release commit has no successful CI run
+        if: steps.plan.outputs.check_extension == 'true'
+        timeout-minutes: 5
+        run: |
+          npm install --no-package-lock
+          npm run check:extension
+
   native:
+    needs: plan
+    if: needs.plan.outputs.runners != '[]'
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm]
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -32,9 +67,9 @@ jobs:
       - name: Build the rPGP helper and disposable key generator
         working-directory: native/rpgp
         run: |
-          cargo fmt --check -- --config hard_tabs=true
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked --release --bin onion-rpgp --example test_key
+          cargo test --locked --release --bin onion-rpgp
       - name: Extract native Windows GnuPG for disposable keyrings
         if: runner.os == 'Windows'
         timeout-minutes: 5
@@ -63,7 +98,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm run test:native-setup
+      - name: Test setup in this platform's shells
+        env:
+          ONION_SETUP_TARGET: ${{ runner.os }}-${{ runner.arch }}
+        run: node --experimental-strip-types --test test/native/${{ runner.os == 'Windows' && 'windows' || 'posix' }}.test.mjs
         timeout-minutes: 5
       - name: Package the connector and run the actual Settings scripts
         timeout-minutes: 10
@@ -80,30 +118,51 @@ jobs:
           if-no-files-found: error
 
   sign:
-    if: github.event_name == 'release' && github.repository == 'OnionOnline/extension'
-    needs: native
+    needs: [plan, native]
+    # A fully reused matrix is intentionally skipped. Never sign after a failed or cancelled job.
+    if: >-
+      !cancelled() && github.event_name == 'release' && github.repository == 'OnionOnline/extension' &&
+      needs.plan.result == 'success' &&
+      (needs.native.result == 'success' ||
+       (needs.native.result == 'skipped' && needs.plan.outputs.runners == '[]' && needs.plan.outputs.ids != ''))
     outputs:
       checksums: ${{ steps.verify.outputs.checksums }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
       artifact-metadata: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - name: Download verified archives from the successful main push
+        if: needs.plan.outputs.ids != ''
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.run }}
+          artifact-ids: ${{ needs.plan.outputs.ids }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: dist
+      - name: Download archives built in this run
+        if: needs.native.result == 'success'
+        uses: actions/download-artifact@v8
         with:
           pattern: connector-*
+          digest-mismatch: error
           merge-multiple: true
           path: dist
       - name: Require all six verified connector archives
         working-directory: dist
         run: |
+          test "$(find . -mindepth 1 | wc -l)" -eq 12
           for target in {windows,linux,darwin}-{x64,arm64}; do
-            test -s "onion-native-$target.tar.gz"
-            sha256sum --check "onion-native-$target.sha256"
+            archive="onion-native-$target.tar.gz"
+            test -s "$archive"
+            sha256sum "$archive" | cmp - "onion-native-$target.sha256"
           done
       - uses: actions/attest@v4
         with:

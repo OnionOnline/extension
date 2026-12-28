@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { providerSettings, routingFields } from '../lib/provider-settings.ts';
+import { providerCount, providerSettings, routingFields } from '../lib/provider-settings.ts';
 import { nativeSetupCommand } from '../lib/native-setup.ts';
+
+test('empty rPGP, public-only, and unavailable stores are distinct', () => {
+	const empty = { engine: 'rpgp', available: true, keyCount: 0, secretCount: 0 };
+	assert.equal(providerCount(empty), 'No keys imported yet');
+	assert.equal(providerCount({ ...empty, available: false }), 'Unavailable · check key database');
+	assert.equal(providerCount({ ...empty, engine: 'sequoia' }), '0 keys · 0 private');
+	assert.equal(providerCount({ ...empty, keyCount: 1 }), '1 key · 0 private');
+	assert.equal(providerCount({ ...empty, keyCount: 2, secretCount: 1 }), '2 keys · 1 private');
+});
 
 test('existing settings migrate to automatic routing and can use a legacy host', () => {
 	const settings = providerSettings();

@@ -31,14 +31,16 @@
 		</details>
 		<section aria-labelledby="provider-heading">
 			<div class="section-heading"><img class="icon" src="/lucide/shield-check.svg" alt="" /><h2 id="provider-heading">OpenPGP applications</h2></div>
-			<p>Automatic chooses an enabled application that can use your keys. Choose a favorite when you have more than one.</p>
+			<p>Automatic chooses an enabled application that can use your keys. Each application lists the formats it supports. Check your selected key under Your identity.</p>
 			<label for="provider">Preferred application</label>
 			<div class="field-row">
 				<select id="provider"><option value="auto">Automatic</option></select>
 				<button type="button" id="scan">Refresh applications</button>
 			</div>
-			<label class="option-check"><input id="only-provider" type="checkbox" disabled><span>Use only this application</span></label>
+			<label class="option-check"><input id="only-provider" type="checkbox" disabled><span>Use only this application<small id="only-help"></small></span></label>
+			<p id="provider-warning" role="status" hidden></p>
 			<div id="provider-list" aria-live="polite"></div>
+			<p id="key-import-status" role="status" hidden></p>
 			<details class="provider-policy">
 				<summary><span>Outgoing security rules</span><img class="chevron" src="/lucide/chevron-down.svg" alt="" /></summary>
 				<p>Legacy mail can still be decrypted with enabled applications. These rules apply when signing and encrypting new messages.</p>

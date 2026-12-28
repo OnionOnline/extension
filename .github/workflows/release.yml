@@ -15,6 +15,7 @@ jobs:
   native:
     uses: ./.github/workflows/native-release.yml
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
@@ -32,16 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm install --no-package-lock
-      - run: npm run typecheck
-      - run: npm test
-        timeout-minutes: 5
-      - run: npm run test:native
-        timeout-minutes: 10
       - run: npm run build
       - run: npm run build:firefox -- --mv3
       - name: Package release archives
@@ -61,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -86,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24

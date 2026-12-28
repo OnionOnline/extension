@@ -24,6 +24,7 @@ from pgp_packets import (
 
 POLICY_ERROR = 'SECURITY_POLICY_VIOLATION'
 ACTIONS = OPS + [
+	'importRpgpKey',
 	'discoverProviders',
 	'listProviders',
 	'refreshProviders',
@@ -416,6 +417,17 @@ def dispatch(request, pool=None):
 			'unavailable': issues,
 		}
 	chosen = active(providers, request, config)
+	if action == 'importRpgpKey':
+		# The browser can select an enabled helper, never supply a key, file path or confirmation.
+		require(request.get('protocolVersion') == 2 and set(request) <= {
+			'action', 'authToken', 'protocolVersion', 'targetProvider', 'providerId',
+			'preferredProvider', 'disabledProviders', 'policy',
+		})
+		target = next((p for p in chosen if p.id == request.get('targetProvider') and p.engine == 'rpgp'), None)
+		require(target, 'Enable rPGP and save your application settings first.', 'PROVIDER_NOT_FOUND')
+		require(action in target.operations, 'Update the native connector to import rPGP keys.', 'UNSUPPORTED_OPERATION')
+		require(target.info()['available'], 'Check the rPGP key store before importing.', 'PROVIDER_UNAVAILABLE')
+		return target.import_from_picker()
 	if action == 'listKeyDatabases':
 		return [
 			{'id': d, 'providers': [p.id for p in chosen if p.database == d]}

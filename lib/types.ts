@@ -2,6 +2,8 @@ import type { ProviderSettings } from './provider-settings';
 
 export interface Identity {
 	version?: number;
+	pqEncryption?: boolean;
+	pqSignatures?: boolean;
 	algorithm?: string;
 	providers?: string[];
 	revoked?: boolean;
@@ -63,6 +65,7 @@ export interface PageContext {
 
 export type Request =
 	| { type: 'providers'; refresh?: boolean }
+	| { type: 'importRpgpKey'; targetProvider: string }
 	| { type: 'providerDiagnostics' }
 	| { type: 'keyring' }
 	| { type: 'contentKeyring' }

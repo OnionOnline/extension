@@ -86,9 +86,11 @@ test('POSIX commands select and verify the download, propagate errors and always
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+const powerShellArgs = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'];
+const powerShellOptions = { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] };
 for (const shell of windows ? ['powershell.exe', 'pwsh'] : ['pwsh']) {
 	const available = shell === 'powershell.exe' ||
-		spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], { timeout }).error?.code !== 'ENOENT';
+		spawnSync(shell, [...powerShellArgs, 'exit'], powerShellOptions).error?.code !== 'ENOENT';
 	test(`${shell} verifies x64 and ARM64 archives and cleans up on failure`,
 		{ skip: !available }, () => checkPowerShell(shell));
 }
@@ -97,7 +99,7 @@ function checkPowerShell(shell) {
 	const dir = mkdtempSync(join(tmpdir(), 'onion powershell '));
 	try {
 		const payload = connectorArchive(dir, windows ? 'host.cmd' : 'host.exe');
-		const shellEnv = { ...process.env };
+		const shellEnv = { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir };
 		// Node can carry PowerShell 7 module paths into Windows PowerShell 5.1.
 		if (shell === 'powershell.exe') {
 			for (const key of Object.keys(shellEnv)) {
@@ -106,9 +108,12 @@ function checkPowerShell(shell) {
 		}
 		const download = [
 			'function Invoke-WebRequest { param([switch]$UseBasicParsing,$Uri,$OutFile)',
-			'Write-Output $Uri; [IO.File]::WriteAllText($env:RECORD,$OutFile);',
-			'if ($env:CODE -eq "missing") { throw "404" }; Copy-Item -LiteralPath $env:PAYLOAD -Destination $OutFile }',
+			// Only the archive selector needs the simulated CPU. Run tar and the host with the real one.
+			'$env:PROCESSOR_ARCHITECTURE = $realCpu; $env:PROCESSOR_ARCHITEW6432 = $realNativeCpu;',
+			'[Console]::WriteLine($Uri); [IO.File]::WriteAllText($env:RECORD,$OutFile);',
+			'if ($env:CODE -eq "missing") { throw "404" }; [IO.File]::Copy($env:PAYLOAD,$OutFile) }',
 		].join(' ');
+		let coldStart = shell === 'powershell.exe';
 		for (const [cpu, nativeCpu, arch, code] of [
 			['AMD64', '', 'x64', '0'], ['ARM64', '', 'arm64', '0'],
 			['AMD64', 'ARM64', 'arm64', '0'], ['x86', 'AMD64', 'x64', '7'],
@@ -120,18 +125,38 @@ function checkPowerShell(shell) {
 			assert.match(command, /host\.exe/);
 			// Simulate the CPU after PowerShell has started with the real Windows environment.
 			const script = [
+				// Avoid scanning third-party runner modules in Windows PowerShell 5.1.
+				shell === 'powershell.exe' ? '$env:PSModulePath = "$PSHOME\\Modules"' : '',
+				'$realCpu = $env:PROCESSOR_ARCHITECTURE; $realNativeCpu = $env:PROCESSOR_ARCHITEW6432',
 				download,
 				"function Get-FileHash { throw 'Get-FileHash unavailable' }",
 				`$env:PROCESSOR_ARCHITECTURE = '${cpu}'`,
 				nativeCpu ? `$env:PROCESSOR_ARCHITEW6432 = '${nativeCpu}'` : '$env:PROCESSOR_ARCHITEW6432 = $null',
+				"[Console]::Error.WriteLine('Starting setup')",
 				windows ? command.replace('host.exe', 'host.cmd') : 'Set-Alias tar.exe tar\n' + command,
 			].join('\n');
 			const env = { ...shellEnv, RECORD: join(dir, `path-${cpu.trim()}-${arch}-${code}`),
 				PAYLOAD: join(dir, 'payload'), CODE: code };
 			writeFileSync(env.PAYLOAD, code === 'corrupt' ? Buffer.concat([payload, Buffer.from('changed')]) : payload);
-			const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8', timeout });
-			assert.ifError(result.error);
-			assert.equal(result.status === 0, code === '0', `${shell} ${cpu}/${nativeCpu} ${code}\n${result.stderr}`);
+			const label = `${shell} (CPU=${cpu.trim()}, native=${nativeCpu.trim() || 'unset'}, case=${code})`;
+			const run = () => spawnSync(shell, [...powerShellArgs, script], { ...powerShellOptions, env });
+			let result = run();
+			// Retry a stalled first shell launch once. Never rerun an installer that started.
+			if (coldStart && result.error?.code === 'ETIMEDOUT' && !result.stderr && !result.stdout && !existsSync(env.RECORD)) {
+				console.warn(`${shell} timed out before setup started. Retrying startup once.`);
+				result = run();
+			}
+			coldStart = false;
+			if (result.error) {
+				let stage = result.stderr?.includes('Starting setup') ? 'archive selection' : 'shell startup';
+				if (existsSync(env.RECORD)) {
+					const archive = readFileSync(env.RECORD, 'utf8');
+					stage = existsSync(archive) ? 'verification or extraction' : 'download';
+				}
+				if (result.stdout?.includes('--register')) stage = 'registration or cleanup';
+				assert.fail(`${label} failed during ${stage} (${result.error.message})\n${result.stderr}`);
+			}
+			assert.equal(result.status === 0, code === '0', `${label}\n${result.stderr}`);
 			if (code === 'unsupported') {
 				assert.match(result.stderr, /requires x64 or ARM64/);
 				assert.equal(existsSync(env.RECORD), false);

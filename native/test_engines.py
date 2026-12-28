@@ -23,12 +23,16 @@ TEST_KEY = RELEASE / 'examples' / ('test_key' + SUFFIX)
 class EngineTests(unittest.TestCase):
 	def setUp(self):
 		self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+		self.enterContext(patch.dict(os.environ, GNUPGHOME=str(self.root / 'gnupg')))
+
+	def isolate_profile(self):
+		# Use a temporary profile only for engines with profile-based key stores.
+		# Nesting Windows Local AppData here made GnuPG's agent socket path too long.
 		self.enterContext(
 			patch.dict(
 				os.environ,
 				HOME=str(self.root),
 				USERPROFILE=str(self.root),
-				GNUPGHOME=str(self.root / 'gnupg'),
 				XDG_DATA_HOME=str(self.root / 'data'),
 				XDG_CONFIG_HOME=str(self.root / 'config'),
 				XDG_CACHE_HOME=str(self.root / 'cache'),
@@ -80,6 +84,7 @@ class EngineTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('sq'), 'Sequoia sq unavailable')
 	def test_v6_algorithm_variants(self):
+		self.isolate_profile()
 		sq = shutil.which('sq')
 		usage = self.run_cli([sq, 'key', 'generate', '--help']).decode()
 		if 'slhdsa128s' not in usage:
@@ -119,34 +124,44 @@ class EngineTests(unittest.TestCase):
 	def test_librepgp(self):
 		home = self.root / 'gnupg'
 		home.mkdir(mode=0o700)
+		(home / 'gpg.conf').write_text('pinentry-mode error\n', encoding='ascii')
 		p = GnuPG(shutil.which('gpg'), home, 'GnuPG')
 		p.probe()
 		if not p.pq_enc:
 			self.skipTest('LibrePGP hybrid encryption unavailable')
-		if os.name == 'nt' and shutil.which('gpgconf'):
-			self.addCleanup(self.run_cli, ['gpgconf', '--homedir', home, '--kill', 'all'])
-		self.run_cli(
+
+		def setup_gpg(stage, args, data=b'', *, timeout=20):
+			result = subprocess.run(args, input=data, capture_output=True, timeout=timeout)
+			if result.returncode:
+				detail = result.stderr.decode(errors='replace').strip()[-2000:]
+				self.fail(f'LibrePGP {stage} failed (exit {result.returncode})\n{detail}')
+			return result.stdout
+
+		conf = [p.path.with_name('gpgconf' + SUFFIX), '--homedir', home]
+		if os.name == 'nt':
+			socket = setup_gpg('socket lookup', [*conf, '--list-dirs', 'agent-socket'])
+			self.assertTrue(socket.strip(), 'GnuPG did not report its agent socket')
+			self.assertFalse(
+				Path(os.fsdecode(socket.strip())).resolve().is_relative_to(self.root.resolve()),
+				'Keep the Windows profile outside the disposable keyring to avoid an overlong agent socket',
+			)
+		self.addCleanup(setup_gpg, 'agent cleanup', [*conf, '--kill', 'all'])
+		setup_gpg('agent startup', [*conf, '--launch', 'gpg-agent'])
+		setup_gpg(
+			'key generation',
 			[
-				p.path,
-				'--batch',
-				'--pinentry-mode',
-				'loopback',
-				'--passphrase-fd',
-				'0',
-				'--default-new-key-algo',
-				'ed448/cert,sign+kyber1024_cv448/encr',
-				'--quick-generate-key',
-				'fixture@example.org',
-				'default',
-				'default',
-				'1d',
+				p.path, '--homedir', home, '--batch', '--no-tty', '--pinentry-mode', 'loopback',
+				'--passphrase-fd', '0', '--default-new-key-algo', 'ed448/cert,sign+kyber1024_cv448/encr',
+				'--quick-generate-key', 'fixture@example.org', 'default', 'default', '1d',
 			],
 			b'\n',
+			timeout=60,
 		)
 		self.cycle(p, 5, True, False)
 
 	@unittest.skipUnless(shutil.which('sq'), 'Sequoia sq unavailable')
 	def test_modern_pq(self):
+		self.isolate_profile()
 		home = self.root / 'sq'
 		p = Sequoia(shutil.which('sq'), home, 'sq')
 		try:
@@ -175,6 +190,7 @@ class EngineTests(unittest.TestCase):
 
 	@unittest.skipUnless(shutil.which('rnp') and shutil.which('rnpkeys'), 'RNP unavailable')
 	def test_rnp_v4(self):
+		self.isolate_profile()
 		home = self.root / 'rnp'
 		home.mkdir(mode=0o700)
 		p = RNP(shutil.which('rnp'), home, 'RNP')
@@ -200,12 +216,13 @@ class EngineTests(unittest.TestCase):
 
 	@unittest.skipUnless(HELPER.exists(), 'Build native/rpgp first')
 	def test_helper_rejects_malformed_secret(self):
+		self.isolate_profile()
 		with self.assertRaises(subprocess.CalledProcessError):
 			self.run_cli([HELPER, '--import-secret'], b'not a key')
 
 	@unittest.skipUnless(HELPER.is_file() and TEST_KEY.is_file(), 'Build onion-rpgp and the test_key example')
 	def test_rpgp_v6(self):
-		# Rust reads USERPROFILE on Windows and HOME on Unix. Keep imports in this test's store.
+		self.isolate_profile()
 		home = self.root / '.onion-email/rpgp'
 		password = secrets.token_hex(16)
 		raw = self.run_cli([TEST_KEY], password.encode())
@@ -222,6 +239,7 @@ class EngineTests(unittest.TestCase):
 		'Sequoia interoperability requires sq and the built helper',
 	)
 	def test_rpgp_sequoia_interop(self):
+		self.isolate_profile()
 		sq = shutil.which('sq')
 		if b'mldsa87-ed448' not in self.run_cli([sq, 'key', 'generate', '--help']):
 			self.skipTest('Requires a Modern PQ fixture generator')

@@ -52,7 +52,7 @@ jobs:
           7z.exe x -y "-o$target" $file bin lib share
           if ($LASTEXITCODE -ne 0) { throw "GnuPG extraction failed ($LASTEXITCODE)" }
           $bin = Join-Path $target 'bin'
-          foreach ($tool in 'gpg.exe', 'gpgconf.exe') {
+          foreach ($tool in 'gpg.exe', 'gpgconf.exe', 'gpg-agent.exe', 'gpg-connect-agent.exe') {
             & (Join-Path $bin $tool) --version
             if ($LASTEXITCODE -ne 0) { throw "$tool failed ($LASTEXITCODE)" }
           }

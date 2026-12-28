@@ -44,18 +44,26 @@ export function nativeSetupCommand(
 		return `& {
 	$ErrorActionPreference = 'Stop'
 	$ProgressPreference = 'SilentlyContinue'
-	$cpu = $env:PROCESSOR_ARCHITEW6432
-	if (!$cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
-	switch ($cpu) {
-		'ARM64' { $arch = 'arm64'${hashes ? `; $expected = '${arm64}'` : ''} }
-		'AMD64' { $arch = 'x64'${hashes ? `; $expected = '${x64}'` : ''} }
-		default { throw 'Onion Email requires x64 or ARM64.' }
+	$cpu = ([string]$env:PROCESSOR_ARCHITEW6432).Trim()
+	if (!$cpu) { $cpu = ([string]$env:PROCESSOR_ARCHITECTURE).Trim() }
+	if (!$cpu) { $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() }
+	switch -Regex ($cpu) {
+		'^(ARM64|AARCH64)$' { $arch = 'arm64'${hashes ? `; $expected = '${arm64}'` : ''} }
+		'^(AMD64|X64|X86_64)$' { $arch = 'x64'${hashes ? `; $expected = '${x64}'` : ''} }
+		default { throw "Onion Email requires x64 or ARM64. Detected '$cpu'." }
 	}
 	$dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 	New-Item -ItemType Directory -Path $dir | Out-Null
 	try {
 		${source}
-		if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+		$sha = [Security.Cryptography.SHA256]::Create()
+		try {
+			$stream = [IO.File]::OpenRead($archive)
+			try {
+				$actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+			} finally { $stream.Dispose() }
+		} finally { $sha.Dispose() }
+		if ($actual -ne $expected) {
 			throw 'Onion Email connector checksum mismatch.'
 		}
 		tar.exe -xzf $archive -C $dir

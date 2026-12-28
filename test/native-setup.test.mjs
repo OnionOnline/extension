@@ -86,38 +86,63 @@ test('POSIX commands select and verify the download, propagate errors and always
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-const shell = windows ? 'powershell.exe' : 'pwsh';
-const hasPowerShell = windows || spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], { timeout }).error?.code !== 'ENOENT';
-test('PowerShell checks x64 and ARM64 downloads, rejects corruption and removes staging files', { skip: !hasPowerShell }, () => {
+for (const shell of windows ? ['powershell.exe', 'pwsh'] : ['pwsh']) {
+	const available = shell === 'powershell.exe' ||
+		spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', 'exit'], { timeout }).error?.code !== 'ENOENT';
+	test(`${shell} verifies x64 and ARM64 archives and cleans up on failure`,
+		{ skip: !available }, () => checkPowerShell(shell));
+}
+
+function checkPowerShell(shell) {
 	const dir = mkdtempSync(join(tmpdir(), 'onion powershell '));
 	try {
 		const payload = connectorArchive(dir, windows ? 'host.cmd' : 'host.exe');
+		const shellEnv = { ...process.env };
+		// Node can carry PowerShell 7 module paths into Windows PowerShell 5.1.
+		if (shell === 'powershell.exe') {
+			for (const key of Object.keys(shellEnv)) {
+				if (key.toUpperCase() === 'PSMODULEPATH') delete shellEnv[key];
+			}
+		}
 		const download = [
 			'function Invoke-WebRequest { param([switch]$UseBasicParsing,$Uri,$OutFile)',
 			'Write-Output $Uri; [IO.File]::WriteAllText($env:RECORD,$OutFile);',
 			'if ($env:CODE -eq "missing") { throw "404" }; Copy-Item -LiteralPath $env:PAYLOAD -Destination $OutFile }',
 		].join(' ');
-		for (const [cpu, arch, code] of [
-			['AMD64', 'x64', '0'], ['ARM64', 'arm64', '0'], ['AMD64', 'x64', '7'],
-			['AMD64', 'x64', 'missing'], ['ARM64', 'arm64', 'corrupt'],
+		for (const [cpu, nativeCpu, arch, code] of [
+			['AMD64', '', 'x64', '0'], ['ARM64', '', 'arm64', '0'],
+			['AMD64', 'ARM64', 'arm64', '0'], ['x86', 'AMD64', 'x64', '7'],
+			[' X64 ', ' ', 'x64', 'missing'], ['aarch64', '', 'arm64', 'corrupt'],
+			['x86', '', null, 'unsupported'],
 		]) {
 			const target = 'windows-' + arch;
 			const command = nativeSetupCommand('windows', 'firefox', '', tag, pins(target, payload));
 			assert.match(command, /host\.exe/);
-			// A batch fixture stands in for the downloaded executable on Windows.
-			const script = download + '\n' + (windows
-				? command.replace('host.exe', 'host.cmd')
-				: 'Set-Alias tar.exe tar\n' + command);
-			const env = { ...process.env, PROCESSOR_ARCHITEW6432: '', PROCESSOR_ARCHITECTURE: cpu,
-				RECORD: join(dir, 'path'), PAYLOAD: join(dir, 'payload'), CODE: code };
-			writeFileSync(env.PAYLOAD, code === 'corrupt' ? payload + 'changed' : payload, { mode: 0o755 });
+			// Simulate the CPU after PowerShell has started with the real Windows environment.
+			const script = [
+				download,
+				"function Get-FileHash { throw 'Get-FileHash unavailable' }",
+				`$env:PROCESSOR_ARCHITECTURE = '${cpu}'`,
+				nativeCpu ? `$env:PROCESSOR_ARCHITEW6432 = '${nativeCpu}'` : '$env:PROCESSOR_ARCHITEW6432 = $null',
+				windows ? command.replace('host.exe', 'host.cmd') : 'Set-Alias tar.exe tar\n' + command,
+			].join('\n');
+			const env = { ...shellEnv, RECORD: join(dir, `path-${cpu.trim()}-${arch}-${code}`),
+				PAYLOAD: join(dir, 'payload'), CODE: code };
+			writeFileSync(env.PAYLOAD, code === 'corrupt' ? Buffer.concat([payload, Buffer.from('changed')]) : payload);
 			const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', script], { env, encoding: 'utf8', timeout });
 			assert.ifError(result.error);
-			assert.equal(result.status === 0, code === '0', result.stderr);
+			assert.equal(result.status === 0, code === '0', `${shell} ${cpu}/${nativeCpu} ${code}\n${result.stderr}`);
+			if (code === 'unsupported') {
+				assert.match(result.stderr, /requires x64 or ARM64/);
+				assert.equal(existsSync(env.RECORD), false);
+				continue;
+			}
 			assert.ok(result.stdout.includes(prefix + target + '.tar.gz'), result.stdout);
 			assert.equal(result.stdout.includes('--register --browser firefox'), code === '0' || code === '7');
 			if (code === 'corrupt') assert.match(result.stderr, /checksum mismatch/);
+			if (code === '7') assert.match(result.stderr, /Registration failed \(7\)/);
+			if (code === 'missing') assert.match(result.stderr, /404/);
 			assert.equal(existsSync(readFileSync(env.RECORD, 'utf8')), false);
 		}
 	} finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}

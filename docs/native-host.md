@@ -15,7 +15,7 @@ The desktop extension uses the local native messaging host `email.onion.gpg`. It
 | --- | --- | --- |
 | macOS | Terminal, using zsh or bash | `curl`, `shasum`, `tar`, `mktemp`, `uname` |
 | Linux | Terminal, using sh, bash or zsh | `curl` or `wget`, `sha256sum` or `shasum`, `tar` with gzip support, `mktemp`, `uname` |
-| Windows | Windows PowerShell or PowerShell 7 | `Invoke-WebRequest`, `Get-FileHash`, [Windows tar](https://learn.microsoft.com/en-us/windows/tar/) |
+| Windows | Windows PowerShell 5.1 or PowerShell 7 | `Invoke-WebRequest`, built-in .NET SHA-256, [Windows tar](https://learn.microsoft.com/en-us/windows/tar/) |
 
 The script detects x64 or ARM64 and downloads the matching connector archive from the exact [release](https://github.com/OnionOnline/extension/releases). It verifies the SHA-256 digest embedded in the installed extension **before extraction**. The archive contains the native messaging host, runtime files, rPGP helper and license notices. The host registers itself for the selected browsers and checks that it starts. The script removes its temporary files, including on failure.
 

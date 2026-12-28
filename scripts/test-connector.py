@@ -31,7 +31,11 @@ def run_script(system, browser):
 	shell = ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command'] if system == 'Windows' else [
 		'/bin/zsh' if system == 'Darwin' else '/bin/sh', '-c',
 	]
-	subprocess.run([*shell, script], cwd=root, check=True, timeout=90)
+	env = os.environ.copy()
+	if system == 'Windows':
+		# Let Windows PowerShell locate its own modules when CI starts Python from pwsh.
+		env.pop('PSMODULEPATH', None)
+	subprocess.run([*shell, script], cwd=root, env=env, check=True, timeout=90)
 
 
 def pair_and_ping(host, caller):
